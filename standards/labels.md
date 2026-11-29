@@ -68,9 +68,10 @@ settings audit then requires that label only on
 the listed repos, and flags it as extra if it appears on any other repo. Labels without a
 `repos` field apply to every repo.
 
-**Renovate labels** (no category prefix): `needs-human`, `unattended`, `security` — applied by
-the shared Renovate preset ([`renovate/shared.json`](../renovate/shared.json)). `needs-human`/
-`unattended` flag whether an update needs human review or is eligible for automerge; `security`
+**Renovate labels** (no category prefix): `needs-human`, `unattended`, `security` — applied to
+pull requests by the shared Renovate preset ([`renovate/shared.json`](../renovate/shared.json)).
+`needs-human`/`unattended` flag whether an update needs human review or is eligible for automerge
+(`needs-human` has a second use on issues, below); `security`
 is carried next to `unattended` by the `vulnerabilityAlerts` block (a security fix merges itself
 on a green pipeline) when the update fixes a known vulnerability (go-kure/kure#743 is the first live example — go-kure/kure#742 was the
 Dependabot PR for the same bump it superseded). `security` is
@@ -81,6 +82,21 @@ extends its own copy of the preset it hosts) — do not add them without `repos`
 `go-kure.github.io` still carries no `renovate.json` and the daily settings audit would flag
 the labels as extra on it — deleted only if a maintainer later dispatches settings in `apply`
 mode (audit alone never deletes; see `scripts/github-settings.sh`'s label-reconciliation step).
+
+**`needs-human` on an issue** marks an item that needs the owner beyond a quick answer: a design
+session, a confirmation, a decision or an owner choice. A lead (whoever coordinates the work) sets
+it, never a bot. The issue body carries these lines, which a status page reads, each at the start
+of its own line:
+
+- `Kind:` — one of `design session`, `confirm` or `decide`
+- `Time:` — how much of the owner's time it takes, as an estimate
+- `Lead:` — the lead that holds the item
+- `Where:` — the session to work in, and how to start it
+- `Prepared:` — the brief or file that is ready, by name, and who holds it
+- `Tell:` — who to tell when it is done
+- `Blocked: <what>` — only while the item waits on something other than the owner
+
+Close the issue when the item is done.
 
 ### `type/roadmap` vs `type/epic`
 
