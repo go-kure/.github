@@ -241,7 +241,7 @@
     {
       "name": "needs-human",
       "color": "#D93F0B",
-      "description": "Renovate: update needs human review before merge",
+      "description": "Renovate PR: needs human review before merge. Issue: an item that needs the owner",
       "repos": ["kure", "launcher", ".github"]
     },
     {
