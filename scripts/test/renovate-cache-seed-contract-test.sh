@@ -129,7 +129,7 @@ trap 'rm -rf "$tmp"' EXIT
 
 expect_pass "the real workflows agree" "$CI" "$SEED"
 
-sed 's/node24-/node22-/' "$SEED" > "$tmp/seed-key"
+sed 's/node26-/node22-/' "$SEED" > "$tmp/seed-key"
 expect_fail "a seed key that differs" "cache key differs" "$CI" "$tmp/seed-key"
 
 sed 's#path: \.renovate-lane-test$#path: .renovate-seed#' "$SEED" > "$tmp/seed-path"
@@ -152,7 +152,7 @@ expect_fail "a seed save path that differs" "cache path differs" "$CI" "$tmp/see
     '        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0' \
     '        with:' \
     '          path: .renovate-lane-test' \
-    '          key: renovate-lane-test-${{ runner.os }}-${{ runner.arch }}-node24-${{ steps.renovate-pin.outputs.version }}-p${{ steps.cache-period.outputs.n }}'
+    '          key: renovate-lane-test-${{ runner.os }}-${{ runner.arch }}-node26-${{ steps.renovate-pin.outputs.version }}-p${{ steps.cache-period.outputs.n }}'
 } > "$tmp/ci-save"
 expect_fail "a ci.yml that saves the cache" "ci.yml saves the cache" "$tmp/ci-save" "$SEED"
 
@@ -164,7 +164,7 @@ expect_fail "a ci.yml that saves the cache" "ci.yml saves the cache" "$tmp/ci-sa
     '      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0' \
     '        with:' \
     '          path: .renovate-lane-test' \
-    '          key: renovate-lane-test-${{ runner.os }}-${{ runner.arch }}-node24-${{ steps.renovate-pin.outputs.version }}-p${{ steps.cache-period.outputs.n }}'
+    '          key: renovate-lane-test-${{ runner.os }}-${{ runner.arch }}-node26-${{ steps.renovate-pin.outputs.version }}-p${{ steps.cache-period.outputs.n }}'
 } > "$tmp/ci-save-dash"
 expect_fail "a ci.yml that saves in the - uses: form" "ci.yml saves the cache" "$tmp/ci-save-dash" "$SEED"
 

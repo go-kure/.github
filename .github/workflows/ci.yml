@@ -85,7 +85,7 @@ jobs:
       - name: Install node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: '24'
+          node-version: '26'
       - name: Read renovate pin
         id: renovate-pin
         run: |
@@ -110,7 +110,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .renovate-lane-test
-          key: renovate-lane-test-${{ runner.os }}-${{ runner.arch }}-node24-${{ steps.renovate-pin.outputs.version }}-p${{ steps.cache-period.outputs.n }}
+          key: renovate-lane-test-${{ runner.os }}-${{ runner.arch }}-node26-${{ steps.renovate-pin.outputs.version }}-p${{ steps.cache-period.outputs.n }}
       # On a miss: at most two tries inside one 480 s budget, so the step ends
       # well before the job's 15 minutes. A try is limited to 420 s: 25 green runs
       # between 2026-11-03 and 2026-11-11 took 44 to 236 s (median 76 s) for this
