@@ -37,6 +37,7 @@
   "branchConcurrentLimit": 8,
   "postUpdateOptions": ["gomodTidy"],
   "rebaseWhen": "behind-base-branch",
+  "statusCheckWhen": { "minimumReleaseAge": "never" },
   "automergeStrategy": "rebase",
   "separateMinorPatch": true,
   "osvVulnerabilityAlerts": true,
