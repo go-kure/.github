@@ -42,7 +42,7 @@ jobs:
       - name: Install node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: '24'
+          node-version: '26'
       - name: Read renovate pin
         id: renovate-pin
         run: |
@@ -62,7 +62,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .renovate-lane-test
-          key: renovate-lane-test-${{ runner.os }}-${{ runner.arch }}-node24-${{ steps.renovate-pin.outputs.version }}-p${{ steps.cache-period.outputs.n }}
+          key: renovate-lane-test-${{ runner.os }}-${{ runner.arch }}-node26-${{ steps.renovate-pin.outputs.version }}-p${{ steps.cache-period.outputs.n }}
       # The same install step as the `test` job of ci.yml, bounds included.
       - name: Install renovate
         if: steps.renovate-cache.outputs.cache-hit != 'true'
@@ -95,4 +95,4 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .renovate-lane-test
-          key: renovate-lane-test-${{ runner.os }}-${{ runner.arch }}-node24-${{ steps.renovate-pin.outputs.version }}-p${{ steps.cache-period.outputs.n }}
+          key: renovate-lane-test-${{ runner.os }}-${{ runner.arch }}-node26-${{ steps.renovate-pin.outputs.version }}-p${{ steps.cache-period.outputs.n }}
