@@ -19,7 +19,8 @@
 #
 # Exit 0 — no reachable advisory outside the allowlist.
 # Exit 1 — at least one unallowed reachable advisory.
-# Exit 2 — the report is missing, empty or unparseable; verdict unknown.
+# Exit 2 — the report is missing, empty or unparseable, or an allowlist
+#          lookup failed; verdict unknown.
 #
 # This file is duplicated verbatim in the `meta` repo, which serves the
 # GitLab side and cannot read this one. Change both, or they drift.
@@ -52,11 +53,23 @@ sort -u "$work/reachable.raw" > "$work/reachable.txt"
 
 printf '%s\n' "$ALLOWLIST" | tr ' ' '\n' | sed '/^$/d' | sort -u > "$work/allowed.txt"
 
-# grep exits 1 on "no match", an ordinary outcome for either bucket. With an
-# empty allowlist, -Fxf matches nothing and -Fxvf matches everything, which is
-# exactly the intended "nothing is waived" behaviour.
-allowed_hit=$(grep -Fxf "$work/allowed.txt" "$work/reachable.txt" || true)
-unallowed=$(grep -Fxvf "$work/allowed.txt" "$work/reachable.txt" || true)
+# grep exits 1 on "no match", an ordinary outcome for either bucket; any higher
+# status is an error, and an error is no verdict (an empty `unallowed` would
+# read as a pass). With an empty allowlist, -Fxf matches nothing and -Fxvf
+# matches everything, which is exactly the intended "nothing is waived"
+# behaviour.
+grep_rc=0
+allowed_hit=$(grep -Fxf "$work/allowed.txt" "$work/reachable.txt") || grep_rc=$?
+if [ "$grep_rc" -gt 1 ]; then
+  echo "govulncheck-gate: ERROR: the allowed-advisory lookup (grep -Fxf) failed with exit $grep_rc; refusing to report a verdict" >&2
+  exit 2
+fi
+grep_rc=0
+unallowed=$(grep -Fxvf "$work/allowed.txt" "$work/reachable.txt") || grep_rc=$?
+if [ "$grep_rc" -gt 1 ]; then
+  echo "govulncheck-gate: ERROR: the unallowed-advisory lookup (grep -Fxvf) failed with exit $grep_rc; refusing to report a verdict" >&2
+  exit 2
+fi
 
 if [ -n "$allowed_hit" ]; then
   echo "govulncheck-gate: allowed reachable advisories (accepted risk):"
