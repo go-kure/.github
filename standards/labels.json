@@ -150,6 +150,12 @@
       "repos": ["launcher"]
     },
     {
+      "name": "area/kurel",
+      "color": "#5319E7",
+      "description": "kurel as a standalone application: CLI, package format, distribution",
+      "repos": ["launcher"]
+    },
+    {
       "name": "area/workflow-automation",
       "color": "#5319E7",
       "description": "Automation that moves work through review, CI, release and dependency flow",
