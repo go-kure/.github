@@ -125,7 +125,9 @@ What it encodes:
   exists, so an immediate bump can name a `node:<version>` image tag that cannot be
   pulled yet and fails the job that uses it with `ImagePullBackOff`. The hold lets the
   image appear first. It sets no automerge and no group, so the automerge rules still
-  decide the lane.
+  decide the lane. No status check is posted for this hold (`statusCheckWhen`): Renovate
+  runs aborted on go-kure/.github when one was needed, and the token's Commit statuses
+  permission is unverified (go-kure/.github#488). The hold itself is unchanged.
 - **Classes nobody may automerge wait for a tick on the Dependency Dashboard.** These classes
   carry `dependencyDashboardApproval: true`, so Renovate lists them there and opens the PR only
   when someone ticks the box: every gomod minor (the

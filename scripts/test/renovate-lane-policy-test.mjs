@@ -886,6 +886,17 @@ preset.packageRules.forEach((rule, i) => {
   }
 });
 
+// A minimumReleaseAge hold makes Renovate post a `renovate/stability-days` commit status on the
+// branch. The self-hosted runner's token has no verified Commit statuses permission, and Renovate
+// reports a failed status call as "Repository has changed during renovation - aborting", which
+// stopped every run on go-kure/.github from 2026-11-28 (go-kure/.github#488). The hold itself
+// (the in-memory stabilityStatus that gates branch and PR creation) does not depend on the post, so
+// the preset turns the post off wherever it sets a hold.
+if (preset.packageRules.some((rule) => "minimumReleaseAge" in rule) && preset.statusCheckWhen?.minimumReleaseAge !== "never") {
+  console.error(`FAIL [structural] a packageRule sets minimumReleaseAge but statusCheckWhen.minimumReleaseAge is ${JSON.stringify(preset.statusCheckWhen?.minimumReleaseAge)}, not "never": Renovate would post a stability-days commit status, and a failed post aborts the whole repository run`);
+  failures++;
+}
+
 if (failures > 0) {
   console.error(`\n${failures} failure(s).`);
   process.exit(1);
