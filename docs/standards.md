@@ -659,9 +659,11 @@ of labels. A fork PR has no acknowledgment path at all.
 - **Exit 0** — no reachable advisory outside the allowlist.
 - **Exit 1** — at least one unallowed *reachable* advisory (a trace frame names a
   function that is actually called — not merely a required-but-unused dependency).
-- **Exit 2** — the report is missing, empty, or unparseable. This is a distinct,
-  fail-**closed** outcome: an unparseable report is treated as an unknown verdict,
-  never as "no findings". A crashed or truncated scan must not read as clean.
+- **Exit 2** — the report is missing, empty, or unparseable, or an allowlist lookup
+  failed (`grep` ended with a status other than 0 or 1). This is a distinct,
+  fail-**closed** outcome: an unparseable report or a failed lookup is treated as an
+  unknown verdict, never as "no findings". A crashed or truncated scan must not read
+  as clean.
 
 Consumer repos run it as a composite action, pinned the same way as
 `check-action-pins` above:
