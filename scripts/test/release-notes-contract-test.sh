@@ -229,7 +229,7 @@ else
   echo "FAIL: the check runs after the notes are written and before GoReleaser (lines: extract=$extract check=$check goreleaser=$goreleaser)"
   failures=$((failures + 1))
 fi
-if [ -n "$check" ] && sed -n "${check},$((check + 14))p" "$WF" | grep -qF 'check-release-notes.sh'; then
+if [ -n "$check" ] && grep -qF 'check-release-notes.sh' < <(sed -n "${check},$((check + 14))p" "$WF"); then
   pass_count=$((pass_count + 1))
   echo "PASS  the check step runs check-release-notes.sh"
 else

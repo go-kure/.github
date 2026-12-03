@@ -575,13 +575,13 @@ assert_eq "identity step: the healthy bundle record hash is recorded (control)" 
 assert_eq "identity step: the step text reads no registry" "false" \
   "$(grep -qE 'ghcr\.io|curl' "$step" && echo true || echo false)"
 assert_eq "identity step: the record carries no registry digest field" "false" \
-  "$(printf '%s\n' "$ok_out" | grep -q '^registry_latest_digest=' && echo true || echo false)"
+  "$(grep -q '^registry_latest_digest=' <<< "$ok_out" && echo true || echo false)"
 # A record the tool fails to write stops the step: the identity is then not recorded at all.
 bundle_fail="$(run_identity bundle fail)"
 assert_eq "identity step: bundle fail: the step stops with a failure" "true" \
   "$([ "${bundle_fail##*$'\n'}" -ne 0 ] && echo true || echo false)"
 assert_eq "identity step: bundle fail: no identity record is written" "false" \
-  "$(printf '%s\n' "${bundle_fail%$'\n'*}" | grep -q '^bundle_record_sha256=' && echo true || echo false)"
+  "$(grep -q '^bundle_record_sha256=' <<< "${bundle_fail%$'\n'*}" && echo true || echo false)"
 for pair in $identity_cases; do
   field="${pair%%:*}" key="${pair##*:}"
   for shape in fail empty; do

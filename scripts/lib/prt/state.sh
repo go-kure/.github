@@ -218,7 +218,7 @@ prt_handle_informational_freshness_rc() {
 # generic REVIEW_DEGRADED warning recap already covers that case).
 prt_all_degraded_are_stale() {
   prt_is_degraded || return 1
-  ! prt_degraded_reasons | grep -qv 'stale head SHA (run superseded)'
+  ! grep -qv 'stale head SHA (run superseded)' < <(prt_degraded_reasons)
 }
 
 # prt_resolve_review_parse_failures TOTAL_CHUNKS [REASON...]

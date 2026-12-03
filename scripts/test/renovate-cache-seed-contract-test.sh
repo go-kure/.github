@@ -225,6 +225,8 @@ pathline="$(cache_lines "$SEED" | grep '^path: ' | sort -u)"
     printf '      - uses: actions/cache/restore@x\n        with:\n          %s\n          %s\n' "$keyline" "$pathline"
   done
 } > "$tmp/seed-many"
+# The pipe form is the case under test here: this line must stay a pipe, so SC2337 does not apply.
+# shellcheck disable=SC2337
 cache_lines "$tmp/seed-many" | grep -q '^key: '
 pipe_rc=$?
 if [ "$pipe_rc" -eq 0 ]; then
