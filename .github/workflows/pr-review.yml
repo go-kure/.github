@@ -502,7 +502,7 @@ jobs:
           echo "findings file $out/findings.json; base $BASE_SHA; material digest $digest"
 
       - name: Run PR review threads
-        uses: go-kure/.github/.github/actions/pr-review-threads@b8831d1411ccec67e5bf9f95c6c5bc6c54cda686 # pending: the base-ref tip of the change that edits this action's delegate code; the follow-up change bumps it to that change's merged SHA — see docs/standards.md "GitHub Actions pinning", pin-bump procedure
+        uses: go-kure/.github/.github/actions/pr-review-threads@0aebcac21155fa43698942be17d772f56ddeb7bc # a main commit whose docs/standards.md is the one in force: the review reads it from this pinned tree, so an older pin reviews against stale standards — see docs/standards.md "GitHub Actions pinning"
         with:
           # github-token / bot-login: GITHUB_TOKEN always gets viewerCanResolve:false
           # on threads it authors (GitHub rejects bot/App actors for
