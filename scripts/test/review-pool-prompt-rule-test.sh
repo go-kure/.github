@@ -441,6 +441,8 @@ fi
 # output_has exists. If the control passes, the second case proves nothing about the pipe.
 sigpipe_big="the wanted text"$'\n'"$(head -c 300000 /dev/zero | tr '\0' x)"
 sigpipe_old=0
+# The pipe form is the case under test here: this line must stay a pipe, so SC2337 does not apply.
+# shellcheck disable=SC2337
 ( set -o pipefail; printf '%s' "$sigpipe_big" | grep -qF -- 'the wanted text' ) || sigpipe_old=$?
 if [ "$sigpipe_old" -ne 0 ]; then
   PASS=$((PASS + 1))

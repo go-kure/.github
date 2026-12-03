@@ -1409,8 +1409,8 @@ fi # PRT_MODE = enforce
 # narrows the walk's prediction.
 PRT_LIFT_EVIDENCE_COMPLETE=true
 prt_is_incomplete && PRT_LIFT_EVIDENCE_COMPLETE=false
-prt_degraded_reasons | grep -q 'partial-drop' && PRT_LIFT_EVIDENCE_COMPLETE=false
-prt_degraded_reasons | grep -q 'review-parse-failed' && PRT_LIFT_EVIDENCE_COMPLETE=false
+grep -q 'partial-drop' < <(prt_degraded_reasons) && PRT_LIFT_EVIDENCE_COMPLETE=false
+grep -q 'review-parse-failed' < <(prt_degraded_reasons) && PRT_LIFT_EVIDENCE_COMPLETE=false
 # go-kure/.github#153: foreign rows go into the walk too. prt_reserved_count
 # counts an open one as gating, and prt_gating_eligible then leaves a finding
 # that matches one out of the CREATE candidates, as for an owned match.
@@ -2123,12 +2123,12 @@ if [ "$PRT_MODE" = enforce ]; then
   # SET_FIRST_ABSENT/REPLY_RESOLVE, which is exactly the fail-safe behavior
   # this needs without dual-marking (see the partial-drop call site above,
   # :461-479, for why dual-marking would defeat degraded's whole point).
-  prt_degraded_reasons | grep -q 'partial-drop' && incomplete_now=true
+  grep -q 'partial-drop' < <(prt_degraded_reasons) && incomplete_now=true
   # go-kure/.github#107: same reasoning as the partial-drop fold-in just
   # above — a chunk whose review call never parsed reviewed nothing, so any
   # of its findings' existing threads must not be read as absent this run
   # even though the run itself no longer fails closed for it.
-  prt_degraded_reasons | grep -q 'review-parse-failed' && incomplete_now=true
+  grep -q 'review-parse-failed' < <(prt_degraded_reasons) && incomplete_now=true
   read_faulted=false
   for ((oi = 0; oi < n_owned; oi++)); do
     # A read that failed on an earlier thread of this loop is not in the flag set above; fold it in
@@ -2462,7 +2462,7 @@ if [ "$PRT_MODE" = enforce ]; then
     total_findings_this_run=-1
   fi
   review_parse_failed_this_run=false
-  prt_degraded_reasons | grep -q 'review-parse-failed' && review_parse_failed_this_run=true
+  grep -q 'review-parse-failed' < <(prt_degraded_reasons) && review_parse_failed_this_run=true
   if [ "$total_findings_this_run" -eq 0 ] && ! prt_is_incomplete && ! "$review_parse_failed_this_run"; then
     if prt_freshness_check "$PRT_REPO" "$PRT_PR_NUMBER" "$PRT_HEAD_SHA"; then
       FOREIGN_COMMENTS_SCANNED=true
