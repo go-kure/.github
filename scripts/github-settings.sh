@@ -1494,11 +1494,11 @@ security_endpoint_status() {
     case "$key" in
         private_vulnerability_reporting)
             body=$(gh api "repos/$GITHUB_ORG/$repo/private-vulnerability-reporting") || return 1
-            jq -r '.enabled | if . == true then "enabled" elif . == false then "disabled" else error("unexpected enabled value") end' <<<"$body"
+            jq -r '.enabled | if . == true then "enabled" elif . == false then "disabled" else error("unexpected enabled value") end' <<<"$body" 2>/dev/null
             ;;
         code_scanning)
             body=$(gh api "repos/$GITHUB_ORG/$repo/code-scanning/default-setup") || return 1
-            jq -r '.state | if . == "configured" then "enabled" elif . == "not-configured" then "disabled" else error("unexpected state value") end' <<<"$body"
+            jq -r '.state | if . == "configured" then "enabled" elif . == "not-configured" then "disabled" else error("unexpected state value") end' <<<"$body" 2>/dev/null
             ;;
     esac
 }

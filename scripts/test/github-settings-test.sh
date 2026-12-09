@@ -1775,6 +1775,7 @@ for esec_bad in '{}' '{"enabled": null}' '{"state": "pending"}'; do
     esec_out="$(ESEC_PVR="$esec_bad" ESEC_CS="$esec_bad" run_esec kure true)"
     assert_eq "#505: an unexpected body ($esec_bad) counts both keys as unreadable" "OK=0 MISSING=2" "$(head -n1 <<<"$esec_out")"
     assert_eq "#505: and nothing is written on it ($esec_bad)" "0" "$(grep -c -E '^(PUT|PATCH|DELETE) ' <<<"$esec_out")"
+    assert_eq "#505: and no raw jq error leaks into the report ($esec_bad)" "0" "$(grep -c '^jq:' <<<"$esec_out")"
 done
 assert_eq "#505: an unexpected body is no false OK for a policy that wants disabled" "OK=0 MISSING=2" \
     "$(ESEC_OVERRIDE='{"private_vulnerability_reporting": "disabled", "code_scanning": "disabled"}' ESEC_PVR='{}' ESEC_CS='{}' run_esec kure false | head -n1)"
@@ -1809,6 +1810,11 @@ act_gh() {
             *"/actions/permissions "*) body="$ACT_PERMS" ;;
             *"/rulesets?includes_parents=false "*) body="${ACT_RULESETS:-[]}" ;;
             *"/rulesets/"*) body="${ACT_RULESET:-"{}"}" ;;
+            # The two security keys with their own endpoints (go-kure/.github#505)
+            # read as matching the policy here, so the Actions cases below are
+            # not made incomplete by an unreadable security read.
+            *"/private-vulnerability-reporting "*) body='{"enabled": true}' ;;
+            *"/code-scanning/default-setup "*) body='{"state": "configured"}' ;;
             *" repos/$GITHUB_ORG/kure "*) body="${ACT_SETTINGS:-"{}"}" ;;
             *) body='{}' ;;
         esac
