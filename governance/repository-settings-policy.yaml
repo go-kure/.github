@@ -54,6 +54,17 @@ github_defaults:
     # dependabot.yml config file go-kure.github.io still carries for its own
     # (non-security) version updates.
     dependabot_security_updates: enabled
+    # Private vulnerability reporting: the org's SECURITY.md sends reporters to the
+    # private advisory form of this repository, which cannot take a report while
+    # the feature is off (go-kure/.github#505). Read from, and applied to,
+    # repos/{org}/{repo}/private-vulnerability-reporting (PUT enables, DELETE disables).
+    private_vulnerability_reporting: enabled
+    # CodeQL code scanning in its default setup (free on public repositories).
+    # Read from, and applied to, repos/{org}/{repo}/code-scanning/default-setup:
+    # enabled means state "configured", disabled means "not-configured". The PATCH
+    # that turns it on is asynchronous, so the audit after an apply may still read
+    # disabled for a short while.
+    code_scanning: enabled
   rulesets:
     main-protection:
       # go-kure.github.io is deliberately excluded. It is a GitHub Pages content

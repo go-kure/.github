@@ -736,7 +736,7 @@ parameters. An exact lookup would miss a misspelled key and apply the default, o
 rule, in its place. Values are typed, and enums hold wherever `--apply` would act on a typo:
 `security:` values must be `enabled` or `disabled`, because the audit applies any other value
 as `disabled`, which for `dependabot_security_updates` is a live DELETE. `github_defaults` must
-declare every repo setting and all three `security:` keys, because the audit skips a security key
+declare every repo setting and all five `security:` keys, because the audit skips a security key
 no tier declares; a `github_repos` override may set any subset. The `actions:` block is optional,
 but a `github_defaults` one must set all four of its keys, with `default_workflow_permissions`
 `read` or `write` and `approval_policy` one of the three values the API accepts. The labels file must
@@ -786,6 +786,18 @@ org-wide default. A repo-only ruleset applies solely to the repo(s) that declare
 | `security.secret_scanning`                    | `enabled` |
 | `security.secret_scanning_push_protection`     | `enabled` |
 | `security.dependabot_security_updates`         | `enabled` (overridden to `disabled` on `.github`, `kure`, `launcher`) |
+| `security.private_vulnerability_reporting`     | `enabled` |
+| `security.code_scanning`                       | `enabled` |
+
+`private_vulnerability_reporting` and `code_scanning` do not sit in the repository GET the other
+keys use, so the script reads each from its own endpoint: `private-vulnerability-reporting`
+(`enabled`, written with PUT or DELETE) and `code-scanning/default-setup` (`state` is
+`configured` for `enabled`, written with a PATCH of the state). The org's `SECURITY.md` sends reporters to the
+private advisory form of `go-kure/.github`, which takes no report while the first is off. A
+code scanning PATCH starts an analysis run and returns before it ends, so an audit right after an
+apply can still read `disabled`. An endpoint the token cannot read is reported as a failure
+(drift in audit mode, a recorded failure with `--apply`, an incomplete `--import`), never read as
+`disabled`.
 
 `dependabot_security_updates` stays `enabled` by default for `go-kure.github.io`, the org's one
 remaining Dependabot repo (see [Dependency Management](#dependency-management)) — it has no
