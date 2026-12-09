@@ -96,18 +96,22 @@
       "properties": {
         "secret_scanning": { "$ref": "#/definitions/status" },
         "secret_scanning_push_protection": { "$ref": "#/definitions/status" },
-        "dependabot_security_updates": { "$ref": "#/definitions/status" }
+        "dependabot_security_updates": { "$ref": "#/definitions/status" },
+        "private_vulnerability_reporting": { "$ref": "#/definitions/status" },
+        "code_scanning": { "$ref": "#/definitions/status" }
       }
     },
     "security_defaults": {
-      "description": "The github_defaults security block. Unlike an override, it must set all three keys: audit_security_settings skips a key no tier declares, so an omitted default would silently stop governing it.",
+      "description": "The github_defaults security block. Unlike an override, it must set all five keys: audit_security_settings skips a key no tier declares, so an omitted default would silently stop governing it.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["secret_scanning", "secret_scanning_push_protection", "dependabot_security_updates"],
+      "required": ["secret_scanning", "secret_scanning_push_protection", "dependabot_security_updates", "private_vulnerability_reporting", "code_scanning"],
       "properties": {
         "secret_scanning": { "$ref": "#/definitions/status" },
         "secret_scanning_push_protection": { "$ref": "#/definitions/status" },
-        "dependabot_security_updates": { "$ref": "#/definitions/status" }
+        "dependabot_security_updates": { "$ref": "#/definitions/status" },
+        "private_vulnerability_reporting": { "$ref": "#/definitions/status" },
+        "code_scanning": { "$ref": "#/definitions/status" }
       }
     },
     "status": { "type": "string", "enum": ["enabled", "disabled"] },

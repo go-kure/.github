@@ -1472,7 +1472,8 @@ audit_repo_settings() {
     fi
 }
 
-# Audit security_and_analysis settings. secret_scanning and
+# Security settings, audited by audit_security_settings() after the helpers
+# below. secret_scanning and
 # secret_scanning_push_protection live under a nested security_and_analysis.<key>.status
 # object in both the GET response and the PATCH body ("enabled"/"disabled" strings, not
 # top-level booleans), so they can't share audit_repo_settings' setting_keys loop — that
@@ -1480,6 +1481,49 @@ audit_repo_settings() {
 # under the same GET nested object, but the PATCH /repos/{owner}/{repo} request schema
 # does not list it as a writable security_and_analysis sub-field — it's toggled via the
 # dedicated PUT/DELETE .../automated-security-fixes endpoint instead.
+#
+# private_vulnerability_reporting and code_scanning are not in that GET at all:
+# each has its own endpoint, read and written by the two helpers below.
+SECURITY_ENDPOINT_KEYS=(private_vulnerability_reporting code_scanning)
+
+# Print "enabled" or "disabled" for one SECURITY_ENDPOINT_KEYS key of REPO.
+# Fails, printing nothing, when the endpoint cannot be read: an unknown is
+# never read as disabled.
+security_endpoint_status() {
+    local repo="$1" key="$2" body
+    case "$key" in
+        private_vulnerability_reporting)
+            body=$(gh api "repos/$GITHUB_ORG/$repo/private-vulnerability-reporting") || return 1
+            jq -r 'if .enabled == true then "enabled" else "disabled" end' <<<"$body"
+            ;;
+        code_scanning)
+            body=$(gh api "repos/$GITHUB_ORG/$repo/code-scanning/default-setup") || return 1
+            jq -r 'if .state == "configured" then "enabled" else "disabled" end' <<<"$body"
+            ;;
+    esac
+}
+
+# Write one SECURITY_ENDPOINT_KEYS key of REPO to "enabled" or "disabled".
+# Private vulnerability reporting is PUT/DELETE on its endpoint. Code scanning
+# is a PATCH of the default setup's state; enabling it starts an analysis run
+# and answers 202, so a read right after still shows the old state.
+security_endpoint_write() {
+    local repo="$1" key="$2" value="$3"
+    case "$key" in
+        private_vulnerability_reporting)
+            local method=DELETE
+            [ "$value" = "enabled" ] && method=PUT
+            gh api "repos/$GITHUB_ORG/$repo/private-vulnerability-reporting" --method "$method" --silent
+            ;;
+        code_scanning)
+            local state=not-configured
+            [ "$value" = "enabled" ] && state=configured
+            gh api "repos/$GITHUB_ORG/$repo/code-scanning/default-setup" \
+                --method PATCH --input - <<<"$(jq -n --arg s "$state" '{state: $s}')" --silent
+            ;;
+    esac
+}
+
 audit_security_settings() {
     local repo="$1"
     local apply="$2"
@@ -1550,6 +1594,36 @@ audit_security_settings() {
             fi
         fi
     fi
+
+    # An unreadable endpoint is a failure in both modes, like the Actions
+    # endpoints: audit counts it as drift, apply records it, nothing is
+    # written on a guess.
+    local ekey expected_e actual_e
+    for ekey in "${SECURITY_ENDPOINT_KEYS[@]}"; do
+        expected_e=$(gh_policy_value "$repo" "security.$ekey")
+        [ "$expected_e" = "null" ] && continue
+        if ! actual_e=$(security_endpoint_status "$repo" "$ekey"); then
+            SETTINGS_MISSING=$((SETTINGS_MISSING + 1))
+            echo -e "  ${RED}FAILED${NC}: Could not read security.$ekey of $GITHUB_ORG/$repo — not audited"
+            [ "$apply" = "true" ] && record_apply_failure "$repo: security.$ekey unreadable, not audited"
+            continue
+        fi
+        if [ "$actual_e" = "$expected_e" ]; then
+            echo -e "  ${GREEN}OK${NC}: security.$ekey = $expected_e"
+            SETTINGS_OK=$((SETTINGS_OK + 1))
+        else
+            SETTINGS_MISSING=$((SETTINGS_MISSING + 1))
+            if [ "$apply" = "true" ]; then
+                echo -e "  ${YELLOW}SETTING${NC}: security.$ekey to $expected_e (was: $actual_e)"
+                if ! security_endpoint_write "$repo" "$ekey" "$expected_e"; then
+                    echo -e "  ${RED}FAILED${NC}: Could not set security.$ekey"
+                    record_apply_failure "$repo: set security.$ekey to $expected_e"
+                fi
+            else
+                echo -e "  ${RED}WRONG${NC}: security.$ekey = $actual_e (should be $expected_e)"
+            fi
+        fi
+    done
 }
 
 # The keys of one repo Actions endpoint that policy manages for REPO — those
@@ -2209,6 +2283,23 @@ import_repo() {
         fi
     done
 
+    # The two keys with their own endpoints: one that cannot be read is warned
+    # about and keeps the "nothing to import" line from printing, like an
+    # Actions endpoint below.
+    local security_fetch_ok=true expected actual
+    for key in "${SECURITY_ENDPOINT_KEYS[@]}"; do
+        expected=$(gh_policy_value "$repo" "security.$key")
+        [ "$expected" = "null" ] && continue
+        if ! actual=$(security_endpoint_status "$repo" "$key"); then
+            security_fetch_ok=false
+            echo "# WARNING: could not read security.$key for $repo — its drift skipped this run" >&2
+            continue
+        fi
+        if [ "$actual" != "$expected" ]; then
+            security_json=$(echo "$security_json" | jq --arg k "$key" --arg v "$actual" '. + {($k): $v}')
+        fi
+    done
+
     # Actions permissions: only the keys policy manages for this repo, so a
     # policy without an actions block reads neither endpoint. An endpoint
     # that cannot be read is warned about and keeps the "nothing to import"
@@ -2330,7 +2421,7 @@ import_repo() {
         echo "# WARNING: could not fetch live rulesets for $repo — the ruleset import is incomplete and missing-ruleset detection was skipped this run" >&2
     fi
 
-    if [ "$rulesets_fetch_ok" = "true" ] && [ "$actions_fetch_ok" = "true" ] && [ "$rulesets_inexpressible" = "false" ] && [ "$settings_json" = "{}" ] && [ "$security_json" = "{}" ] && [ "$actions_json" = "{}" ] && [ "$rulesets_json" = "{}" ] && [ "$missing_rulesets_json" = "[]" ]; then
+    if [ "$rulesets_fetch_ok" = "true" ] && [ "$security_fetch_ok" = "true" ] && [ "$actions_fetch_ok" = "true" ] && [ "$rulesets_inexpressible" = "false" ] && [ "$settings_json" = "{}" ] && [ "$security_json" = "{}" ] && [ "$actions_json" = "{}" ] && [ "$rulesets_json" = "{}" ] && [ "$missing_rulesets_json" = "[]" ]; then
         echo "# $repo: settings/security/actions/rulesets match policy — nothing to import"
         echo "# (labels are governed by standards/labels.json and are not importable — run without --import to audit them)"
         echo ""
@@ -2349,7 +2440,7 @@ import_repo() {
     # express it, makes the printed drift incomplete: say so in the exit
     # status too, so a caller checking only stdout and $? cannot take a
     # partial import for a complete one.
-    if [ "$rulesets_fetch_ok" != "true" ] || [ "$actions_fetch_ok" != "true" ] || [ "$rulesets_inexpressible" = "true" ]; then
+    if [ "$rulesets_fetch_ok" != "true" ] || [ "$security_fetch_ok" != "true" ] || [ "$actions_fetch_ok" != "true" ] || [ "$rulesets_inexpressible" = "true" ]; then
         return 1
     fi
     return 0

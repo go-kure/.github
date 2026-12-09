@@ -109,7 +109,8 @@ Settings are defined in `governance/repository-settings-policy.yaml` and applied
 `scripts/github-settings.sh`. The script governs: top-level repo settings (merge methods,
 wiki/issues/discussions/projects toggles, commit-title/message formats — see `SETTING_KEYS`
 in the script), the `secret_scanning` / `secret_scanning_push_protection` /
-`dependabot_security_updates` security trio, opt-in per-repo Actions permissions (an optional
+`dependabot_security_updates` / `private_vulnerability_reporting` / `code_scanning` security keys
+(the last two each read from their own endpoint, not the repository GET), opt-in per-repo Actions permissions (an optional
 `actions:` block: `sha_pinning_required`, `default_workflow_permissions`,
 `can_approve_pull_request_reviews`, `approval_policy` — `REPO_ACTIONS_*_KEYS` in the script; a
 repo with no key declared is never read or written; the policy sets `approval_policy` per repo), labels (`standards/labels.json`), and branch
@@ -181,7 +182,7 @@ drift nor a failure, in either mode.
 ./scripts/github-settings.sh --all --import
 ```
 
-`--import` covers repo settings, the security trio, the Actions permissions keys the policy
+`--import` covers repo settings, the five security keys, the Actions permissions keys the policy
 manages for the repo, and rulesets only — it never touches
 labels, since those are governed by `standards/labels.json`, not
 `governance/repository-settings-policy.yaml`. Label drift is reported by audit mode (running

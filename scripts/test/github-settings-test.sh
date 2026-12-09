@@ -251,10 +251,13 @@ for t in "${RULE_TYPE_ORDER[@]}"; do
     fi
 done
 assert_eq "schema: a flag rule is a boolean and every other rule a parameters object" "true" "$rule_kind_shape_ok"
-assert_eq "schema: security declares exactly the three keys audit_security_settings reads" \
-    '["dependabot_security_updates","secret_scanning","secret_scanning_push_protection"]' \
+assert_eq "schema: security declares exactly the five keys audit_security_settings reads" \
+    '["code_scanning","dependabot_security_updates","private_vulnerability_reporting","secret_scanning","secret_scanning_push_protection"]' \
     "$(jq -c '.definitions.security.properties | keys | sort' <<<"$policy_schema_json")"
-assert_eq "schema: the defaults security block types the same three keys and requires them all" "true" \
+assert_eq "schema: the two keys read from their own endpoints are SECURITY_ENDPOINT_KEYS" \
+    '["code_scanning","private_vulnerability_reporting"]' \
+    "$(bash_array_to_json "${SECURITY_ENDPOINT_KEYS[@]}" | jq -c 'sort')"
+assert_eq "schema: the defaults security block types the same five keys and requires them all" "true" \
     "$(jq -c '.definitions | .security_defaults.properties == .security.properties
         and (.security_defaults.required | sort) == (.security.properties | keys | sort)' <<<"$policy_schema_json")"
 # go-kure/.github#158, #336: the repo actions block is pinned to the three repo
@@ -368,6 +371,16 @@ schema_reject "a null github_defaults security block" '.github_defaults.security
     "github_defaults.security: expected object, got null"
 schema_reject "github_defaults security without dependabot_security_updates" 'del(.github_defaults.security.dependabot_security_updates)' \
     'github_defaults.security: missing required key "dependabot_security_updates"'
+# go-kure/.github#505: the two keys read from their own endpoints are required
+# defaults too, closed to a typo, and typed as the same enabled/disabled enum.
+schema_reject "github_defaults security without private_vulnerability_reporting" 'del(.github_defaults.security.private_vulnerability_reporting)' \
+    'github_defaults.security: missing required key "private_vulnerability_reporting"'
+schema_reject "github_defaults security without code_scanning" 'del(.github_defaults.security.code_scanning)' \
+    'github_defaults.security: missing required key "code_scanning"'
+schema_reject "a misspelled code_scanning value in an override" '.github_repos.kure.security.code_scanning = "enabeld"' \
+    'github_repos.kure.security.code_scanning: "enabeld" is not one of'
+schema_reject "a boolean private_vulnerability_reporting in an override" '.github_repos.kure.security.private_vulnerability_reporting = true' \
+    'github_repos.kure.security.private_vulnerability_reporting: expected string, got boolean'
 
 # go-kure/.github#158: the repo actions block. Optional as a whole, closed,
 # typed; declared in github_defaults it must set all four keys, or the
@@ -1620,6 +1633,135 @@ assert_eq "enabling dependabot security updates is a PUT" "DSU PUT" \
     "$(STUB_REPO_JSON='{}' dsu_method_of go-kure.github.io)"
 assert_eq "disabling dependabot security updates is a DELETE" "DSU DELETE" \
     "$(STUB_REPO_JSON='{"security_and_analysis":{"dependabot_security_updates":{"status":"enabled"}}}' dsu_method_of kure)"
+
+# go-kure/.github#505: private_vulnerability_reporting and code_scanning are
+# read from their own endpoints. esec_gh answers those two reads with
+# $ESEC_PVR and $ESEC_CS (the word FAIL is an unreadable endpoint, printing an
+# error body as gh does), logs every write to those endpoints as
+# "<METHOD> <path> <body>" in $ESEC_LOG, and fails them when ESEC_WRITE_FAIL=1.
+# Every other read answers {} and every other write is accepted.
+ESEC_LOG="$drift_fixture_dir/esec-writes.log"
+ESEC_OUT="$drift_fixture_dir/esec-out.log"
+esec_gh() {
+    # shellcheck disable=SC2317,SC2329 # invoked indirectly by audit_security_settings
+    gh() {
+        local method="" prev="" a body
+        for a in "$@"; do
+            [ "$prev" = --method ] && method="$a"
+            prev="$a"
+        done
+        case "$2" in
+            */private-vulnerability-reporting | */code-scanning/default-setup)
+                if [ -n "$method" ]; then
+                    local payload=""
+                    [ "$method" = PATCH ] && payload="$(jq -Sc .)"
+                    printf '%s %s %s\n' "$method" "${2#"repos/$GITHUB_ORG/"}" "$payload" >>"$ESEC_LOG"
+                    [ "${ESEC_WRITE_FAIL:-0}" = 1 ] && { echo "HTTP 422: stub write refused" >&2; return 1; }
+                    return 0
+                fi
+                case "$2" in
+                    */private-vulnerability-reporting) body="$ESEC_PVR" ;;
+                    *) body="$ESEC_CS" ;;
+                esac
+                if [ "$body" = FAIL ]; then
+                    printf '%s\n' '{"message":"Resource not accessible by integration","status":"403"}'
+                    return 1
+                fi
+                printf '%s\n' "$body"
+                ;;
+            *) [ -n "$method" ] && return 0; echo '{}' ;;
+        esac
+    }
+}
+# run_esec REPO APPLY: audit_security_settings in a subshell, printing
+# "OK=<n> MISSING=<n>", the writes to the two endpoints, the recorded apply
+# failures and the audit output. Every key but the two new ones is left out of
+# the policy, so only those two are audited.
+run_esec() {
+    local repo="$1" apply="$2" policy override="${ESEC_OVERRIDE:-}"
+    [ -z "$override" ] && override='{}'
+    policy=$(jq --argjson o "$override" '.github_defaults.security = {private_vulnerability_reporting: "enabled", code_scanning: "enabled"}
+        | .github_repos |= map_values(del(.security))
+        | .github_repos.kure.security = $o' <<<"$POLICY_JSON")
+    : >"$ESEC_LOG"
+    (
+        esec_gh
+        POLICY_JSON="$policy"
+        APPLY_FAILURES=()
+        SETTINGS_OK=0
+        SETTINGS_MISSING=0
+        audit_security_settings "$repo" "$apply" >"$ESEC_OUT" 2>&1
+        echo "OK=$SETTINGS_OK MISSING=$SETTINGS_MISSING"
+        cat "$ESEC_LOG"
+        for f in "${APPLY_FAILURES[@]}"; do echo "FAILURE $f"; done
+        cat "$ESEC_OUT"
+    )
+}
+ESEC_OFF_PVR='{"enabled": false}'
+ESEC_OFF_CS='{"state": "not-configured", "languages": ["actions"]}'
+ESEC_ON_PVR='{"enabled": true}'
+ESEC_ON_CS='{"state": "configured", "languages": ["actions"]}'
+
+# Both off live, both wanted: audit reports two drifts and writes nothing.
+esec_out="$(ESEC_PVR="$ESEC_OFF_PVR" ESEC_CS="$ESEC_OFF_CS" run_esec kure false)"
+assert_eq "#505: audit counts both keys as drift" "OK=0 MISSING=2" "$(head -n1 <<<"$esec_out")"
+assert_contains "#505: audit reports private_vulnerability_reporting drift" "$esec_out" "WRONG: security.private_vulnerability_reporting = disabled (should be enabled)"
+assert_contains "#505: audit reports code_scanning drift" "$esec_out" "WRONG: security.code_scanning = disabled (should be enabled)"
+assert_eq "#505: audit writes nothing" "0" "$(grep -c -E '^(PUT|PATCH|DELETE) ' <<<"$esec_out")"
+
+# Apply enables the first with a PUT and the second with a PATCH of the state.
+esec_out="$(ESEC_PVR="$ESEC_OFF_PVR" ESEC_CS="$ESEC_OFF_CS" run_esec kure true)"
+assert_contains "#505: apply enables private vulnerability reporting with a PUT" "$esec_out" "PUT kure/private-vulnerability-reporting"
+assert_contains "#505: apply enables code scanning with a PATCH of the state" "$esec_out" 'PATCH kure/code-scanning/default-setup {"state":"configured"}'
+
+# A policy that wants them off: DELETE, and the PATCH back to not-configured.
+esec_out="$(ESEC_OVERRIDE='{"private_vulnerability_reporting": "disabled", "code_scanning": "disabled"}' ESEC_PVR="$ESEC_ON_PVR" ESEC_CS="$ESEC_ON_CS" run_esec kure true)"
+assert_contains "#505: disabling private vulnerability reporting is a DELETE" "$esec_out" "DELETE kure/private-vulnerability-reporting"
+assert_contains "#505: disabling code scanning is a PATCH to not-configured" "$esec_out" 'PATCH kure/code-scanning/default-setup {"state":"not-configured"}'
+
+# Matching live state: counted OK, nothing written.
+esec_out="$(ESEC_PVR="$ESEC_ON_PVR" ESEC_CS="$ESEC_ON_CS" run_esec kure true)"
+assert_eq "#505: matching live state counts two OK" "OK=2 MISSING=0" "$(head -n1 <<<"$esec_out")"
+assert_eq "#505: and writes nothing" "0" "$(grep -c -E '^(PUT|PATCH|DELETE) ' <<<"$esec_out")"
+
+# An unreadable endpoint is a failure and is never written on a guess, and a
+# readable key beside it is still audited.
+esec_out="$(ESEC_PVR=FAIL ESEC_CS="$ESEC_ON_CS" run_esec kure true)"
+assert_contains "#505: an unreadable endpoint is named" "$esec_out" "FAILED: Could not read security.private_vulnerability_reporting of"
+assert_eq "#505: an unreadable endpoint counts as drift" "OK=1 MISSING=1" "$(head -n1 <<<"$esec_out")"
+assert_eq "#505: and nothing is written on a guess" "0" "$(grep -c -E '^(PUT|PATCH|DELETE) ' <<<"$esec_out")"
+assert_contains "#505: and the apply run records it" "$esec_out" "FAILURE kure: security.private_vulnerability_reporting unreadable, not audited"
+esec_out="$(ESEC_PVR="$ESEC_ON_PVR" ESEC_CS=FAIL run_esec kure false)"
+assert_eq "#505: an unreadable code scanning endpoint counts as drift in audit" "OK=1 MISSING=1" "$(head -n1 <<<"$esec_out")"
+assert_eq "#505: and audit mode records no apply failure" "0" "$(grep -c '^FAILURE' <<<"$esec_out")"
+
+# A refused write is recorded, not swallowed.
+esec_out="$(ESEC_WRITE_FAIL=1 ESEC_PVR="$ESEC_OFF_PVR" ESEC_CS="$ESEC_OFF_CS" run_esec kure true)"
+assert_contains "#505: a failed private vulnerability reporting write is recorded" "$esec_out" "FAILURE kure: set security.private_vulnerability_reporting to enabled"
+assert_contains "#505: a failed code scanning write is recorded" "$esec_out" "FAILURE kure: set security.code_scanning to enabled"
+
+# --import: a drifted key lands in the security block, a matching one adds
+# nothing, and an unreadable one warns and makes the import incomplete.
+run_import_esec() {
+    : >"$ESEC_LOG"
+    (
+        esec_gh
+        POLICY_JSON="$(jq '.github_defaults.security = {private_vulnerability_reporting: "enabled", code_scanning: "enabled"}
+            | .github_repos |= map_values(del(.security))' <<<"$POLICY_JSON")"
+        import_repo kure 2>&1
+    )
+}
+imp_out="$(ESEC_PVR="$ESEC_OFF_PVR" ESEC_CS="$ESEC_ON_CS" run_import_esec)"
+assert_eq "#505: --import writes the drifted key into the security block" "disabled" \
+    "$(grep -v '^#' <<<"$imp_out" | yq -r '.kure.security.private_vulnerability_reporting')"
+assert_eq "#505: and leaves a matching key out" "null" \
+    "$(grep -v '^#' <<<"$imp_out" | yq -r '.kure.security.code_scanning')"
+imp_out="$(ESEC_PVR="$ESEC_ON_PVR" ESEC_CS=FAIL run_import_esec)"
+assert_contains "#505: --import warns on an unreadable endpoint" "$imp_out" "# WARNING: could not read security.code_scanning for kure"
+assert_eq "#505: and never says nothing to import" "0" "$(grep -c 'nothing to import' <<<"$imp_out")"
+esec_import_rc() { if run_import_esec >/dev/null 2>&1; then echo 0; else echo 1; fi; }
+assert_eq "#505: --import with an unreadable security endpoint exits 1" "1" \
+    "$(ESEC_PVR="$ESEC_ON_PVR" ESEC_CS=FAIL esec_import_rc)"
 
 # ---------------------------------------------------------------------------
 # Repository Actions permissions (go-kure/.github#158). act_gh stubs the two
