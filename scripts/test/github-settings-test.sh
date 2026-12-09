@@ -1771,7 +1771,7 @@ assert_eq "#505: --import with an unreadable security endpoint exits 1" "1" \
 # A 2xx body that holds no known value is no more readable than a refused
 # call: it is a failure, never "disabled" (a guess that apply would write on).
 # An empty object, a null and a state this script does not know all count.
-for esec_bad in '{}' '{"enabled": null}' '{"state": "pending"}'; do
+for esec_bad in '{}' '{"enabled": null}' '{"state": "pending"}' ''; do
     esec_out="$(ESEC_PVR="$esec_bad" ESEC_CS="$esec_bad" run_esec kure true)"
     assert_eq "#505: an unexpected body ($esec_bad) counts both keys as unreadable" "OK=0 MISSING=2" "$(head -n1 <<<"$esec_out")"
     assert_eq "#505: and nothing is written on it ($esec_bad)" "0" "$(grep -c -E '^(PUT|PATCH|DELETE) ' <<<"$esec_out")"

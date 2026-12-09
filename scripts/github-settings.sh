@@ -1488,17 +1488,18 @@ SECURITY_ENDPOINT_KEYS=(private_vulnerability_reporting code_scanning)
 
 # Print "enabled" or "disabled" for one SECURITY_ENDPOINT_KEYS key of REPO.
 # Fails, printing nothing, when the endpoint cannot be read or answers with a
-# body that holds neither known value: an unknown is never read as disabled.
+# body that holds neither known value (an empty body included, which -e
+# refuses): an unknown is never read as disabled.
 security_endpoint_status() {
     local repo="$1" key="$2" body
     case "$key" in
         private_vulnerability_reporting)
             body=$(gh api "repos/$GITHUB_ORG/$repo/private-vulnerability-reporting") || return 1
-            jq -r '.enabled | if . == true then "enabled" elif . == false then "disabled" else error("unexpected enabled value") end' <<<"$body" 2>/dev/null
+            jq -er '.enabled | if . == true then "enabled" elif . == false then "disabled" else error("unexpected enabled value") end' <<<"$body" 2>/dev/null
             ;;
         code_scanning)
             body=$(gh api "repos/$GITHUB_ORG/$repo/code-scanning/default-setup") || return 1
-            jq -r '.state | if . == "configured" then "enabled" elif . == "not-configured" then "disabled" else error("unexpected state value") end' <<<"$body" 2>/dev/null
+            jq -er '.state | if . == "configured" then "enabled" elif . == "not-configured" then "disabled" else error("unexpected state value") end' <<<"$body" 2>/dev/null
             ;;
     esac
 }
