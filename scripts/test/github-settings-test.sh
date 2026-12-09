@@ -1746,8 +1746,11 @@ run_import_esec() {
     : >"$ESEC_LOG"
     (
         esec_gh
+        # The Actions override is dropped too: this stub answers {} for the
+        # Actions endpoint, which would make every import here incomplete
+        # whatever the security reads do.
         POLICY_JSON="$(jq '.github_defaults.security = {private_vulnerability_reporting: "enabled", code_scanning: "enabled"}
-            | .github_repos |= map_values(del(.security))' <<<"$POLICY_JSON")"
+            | .github_repos |= map_values(del(.security) | del(.actions))' <<<"$POLICY_JSON")"
         import_repo kure 2>&1
     )
 }
@@ -1760,8 +1763,23 @@ imp_out="$(ESEC_PVR="$ESEC_ON_PVR" ESEC_CS=FAIL run_import_esec)"
 assert_contains "#505: --import warns on an unreadable endpoint" "$imp_out" "# WARNING: could not read security.code_scanning for kure"
 assert_eq "#505: and never says nothing to import" "0" "$(grep -c 'nothing to import' <<<"$imp_out")"
 esec_import_rc() { if run_import_esec >/dev/null 2>&1; then echo 0; else echo 1; fi; }
+assert_eq "#505: control: --import with both security endpoints readable exits 0" "0" \
+    "$(ESEC_PVR="$ESEC_ON_PVR" ESEC_CS="$ESEC_ON_CS" esec_import_rc)"
 assert_eq "#505: --import with an unreadable security endpoint exits 1" "1" \
     "$(ESEC_PVR="$ESEC_ON_PVR" ESEC_CS=FAIL esec_import_rc)"
+
+# A 2xx body that holds no known value is no more readable than a refused
+# call: it is a failure, never "disabled" (a guess that apply would write on).
+# An empty object, a null and a state this script does not know all count.
+for esec_bad in '{}' '{"enabled": null}' '{"state": "pending"}'; do
+    esec_out="$(ESEC_PVR="$esec_bad" ESEC_CS="$esec_bad" run_esec kure true)"
+    assert_eq "#505: an unexpected body ($esec_bad) counts both keys as unreadable" "OK=0 MISSING=2" "$(head -n1 <<<"$esec_out")"
+    assert_eq "#505: and nothing is written on it ($esec_bad)" "0" "$(grep -c -E '^(PUT|PATCH|DELETE) ' <<<"$esec_out")"
+done
+assert_eq "#505: an unexpected body is no false OK for a policy that wants disabled" "OK=0 MISSING=2" \
+    "$(ESEC_OVERRIDE='{"private_vulnerability_reporting": "disabled", "code_scanning": "disabled"}' ESEC_PVR='{}' ESEC_CS='{}' run_esec kure false | head -n1)"
+assert_eq "#505: --import with an unexpected body exits 1" "1" \
+    "$(ESEC_PVR='{}' ESEC_CS="$ESEC_ON_CS" esec_import_rc)"
 
 # ---------------------------------------------------------------------------
 # Repository Actions permissions (go-kure/.github#158). act_gh stubs the two

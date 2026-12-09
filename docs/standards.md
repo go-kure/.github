@@ -795,7 +795,8 @@ keys use, so the script reads each from its own endpoint: `private-vulnerability
 `configured` for `enabled`, written with a PATCH of the state). The org's `SECURITY.md` sends reporters to the
 private advisory form of `go-kure/.github`, which takes no report while the first is off. A
 code scanning PATCH starts an analysis run and returns before it ends, so an audit right after an
-apply can still read `disabled`. An endpoint the token cannot read is reported as a failure
+apply can still read `disabled`. An endpoint the token cannot read, or one that answers with a body
+holding neither `enabled`/`disabled` nor the setup's two states, is reported as a failure
 (drift in audit mode, a recorded failure with `--apply`, an incomplete `--import`), never read as
 `disabled`.
 
