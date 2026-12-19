@@ -7,10 +7,9 @@ actionlint = "1.7.12"
 shellcheck = "0.12.0"
 yq = "4.55.1"
 lychee = "0.24.2"
-# renovate 45 declares engines.node ^24.22.3 || ^26.13.1, which Node 26.13.1
-# or later meets, even with strict engines; "26" resolves to the latest 26.x.
-# Keep this equal to the node-version in
-# ci.yml and renovate-cache-seed.yml -- needed only to run
+# renovate 45 declares engines.node ^24.22.3 || ^26.13.1, so a Node 26 install
+# of it needs 26.13.1 or later when engines are strict. Keep this equal to the
+# node-version in ci.yml and renovate-cache-seed.yml -- needed only to run
 # scripts/test/renovate-lane-policy-test.mjs.
 node = "26"
 
