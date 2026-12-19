@@ -323,7 +323,8 @@ The test runs against the installed `renovate` package's own rule resolver, not 
 of Renovate's semantics — pinned in `scripts/test/renovate-version`, read by both `mise run test`
 and the `test` CI job. Nothing bumps this pin automatically; raise it deliberately when adopting a
 newer Renovate major, in step with `CI_RENOVATE_IMAGE` on the workspace side so the version this
-test resolves against does not drift from what actually runs the config.
+test resolves against does not drift from what actually runs the config. The pin's `engines.node`
+must accept the Node major that `ci.yml`, `renovate-cache-seed.yml` and `mise.toml` set.
 
 The `test` CI job restores the installed tree (`.renovate-lane-test`) from the cache. The key names
 the runner OS and architecture, the Node major, this pin and a cache period, so a bump of the pin is a

@@ -190,7 +190,7 @@ const lookupModuleSpecifier = distRoot("workers/repository/process/lookup/index.
 const branchNameModuleSpecifier = distRoot("workers/repository/updates/branch-name.js");
 const versioningModuleSpecifier = distRoot("modules/versioning/index.js");
 // The classifier is named classifyRelease(api, from, to) from 44.101 and getUpdateType(config,
-// api, from, to) before it (44.46 is the CI pin); both compare only major and minor.
+// api, from, to) before it; both compare only major and minor.
 const updateTypeModule = await import(updateTypeModuleSpecifier);
 const classifyRelease = updateTypeModule.classifyRelease
   ?? ((api, from, to) => updateTypeModule.getUpdateType({}, api, from, to));
