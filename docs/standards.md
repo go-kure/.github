@@ -637,13 +637,14 @@ lines actually reference — "changed" and "consumed" are different sets; a file
 `standards/labels.md` routinely shows up changed but not consumed, since it's governance prose, not
 something either repo's CI executes. A changed-and-consumed path (in practice, almost always
 `scripts/check-doc-gate.sh`, the one script kure/launcher invoke directly rather than via a
-composite action) fails the job and blocks merge until a human reviews the diff, adds the
-`pin-impact-ack` label and re-runs the failed jobs.
+composite action) fails the job and blocks merge until a human reviews the diff and adds the
+`pin-impact-ack` label.
 
 **Adding the label starts no run** (go-kure/kure#1504). Neither repository declares the `labeled`
 trigger: a label added seconds after a push started a second run for the same commit, that run
-cancelled the first, and a run cancelled before a job started cannot be re-run. So after reviewing
-the diff, add the label, wait for the run to end, then re-run its failed jobs:
+cancelled the first, and a run cancelled before a job started cannot be re-run. So where the gate
+has already failed: review the diff, add the label, wait for the run to end, then re-run its failed
+jobs:
 
 ```bash
 gh run rerun <run-id> --failed
