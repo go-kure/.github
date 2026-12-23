@@ -241,7 +241,7 @@
     {
       "name": "pin-impact-ack",
       "color": "#006B75",
-      "description": "Acknowledges a reviewed go-kure/.github pin bump's blast-radius report; informational only",
+      "description": "Acknowledges a reviewed go-kure/.github pin bump; the pin-impact job then lets it pass",
       "repos": ["kure", "launcher"]
     },
     {
