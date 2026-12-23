@@ -17,12 +17,11 @@ jobs:
     name: Test
     runs-on: autops-kube-kure
     # This job restores the build cache that CI warms on main (see the restore
-    # step). A miss builds and tests cold. kure's CI test job, with a warm 1.7 GB
-    # cache, spends ~15 min in its -race run, pkg/stack/fluxcd alone 688 s; cold,
-    # 20 cancelled the v0.2.0-beta.16 Test twice with packages still running.
-    # 40 leaves headroom for a cold run. Release waits for this whole workflow
-    # (release.yml).
-    timeout-minutes: 40
+    # step). A miss builds and tests cold, and a warm run still compiles what
+    # changed since the cache was saved. 75 is the limit chosen for the CI test
+    # jobs of kure (go-kure/kure#1498) and launcher (go-kure/launcher#2088).
+    # Release waits for this whole workflow (release.yml).
+    timeout-minutes: 75
     permissions:
       contents: read
     steps:
@@ -67,13 +66,13 @@ jobs:
           echo "primary-key=${{ steps.gocache.outputs.cache-primary-key }}"
           echo "matched-key=${{ steps.gocache.outputs.cache-matched-key }}"
 
-      # -timeout applies to each test binary. 25 keeps the slowest package
-      # (688 s warm) clear of it on a cold, contended runner; the job's own
-      # limit above is the one meant to stop a run that is merely slow.
+      # -timeout applies to each test binary. 45 keeps the slowest package
+      # clear of it on a cold, contended runner; the job's own limit above is
+      # the one meant to stop a run that is merely slow.
       - name: Run tests
         env:
           CGO_ENABLED: "1"
-        run: go test -v -race -timeout 25m ./...
+        run: go test -v -race -timeout 45m ./...
 
   validate:
     name: Validate tag and changelog

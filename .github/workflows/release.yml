@@ -73,7 +73,7 @@ jobs:
     needs: guard
     if: ${{ !inputs.dry_run && startsWith(inputs.action, 'release') }}
     runs-on: autops-kube-kure
-    timeout-minutes: 35
+    timeout-minutes: 105
     permissions:
       contents: read
       actions: read
@@ -86,14 +86,22 @@ jobs:
           set -euo pipefail
           echo "Waiting for CI to pass on $SHA..."
 
-          for i in $(seq 1 180); do
+          # 100 minutes covers a whole CI run on a busy day (84 minutes was seen).
+          # The deadline is elapsed time, not a poll count: each poll's gh call
+          # adds to its 10s sleep. A failed gh call reads as "not finished", so
+          # one API error does not stop the release.
+          START=$(date +%s)
+          DEADLINE=$((START + 100 * 60))
+          i=0
+          while [ "$(date +%s)" -lt "$DEADLINE" ]; do
+            i=$((i + 1))
             STATUS=$(gh run list \
               --repo "$GITHUB_REPOSITORY" \
               --workflow ci.yml \
               --commit "$SHA" \
               --json conclusion,status \
               --limit 1 \
-              --jq 'if length == 0 then "none" elif .[0].status == "completed" then .[0].conclusion else "in_progress" end')
+              --jq 'if length == 0 then "none" elif .[0].status == "completed" then .[0].conclusion else "in_progress" end' || true)
 
             if [ "$STATUS" = "success" ]; then
               echo "CI passed on $SHA."
@@ -110,11 +118,11 @@ jobs:
               exit 1
             fi
 
-            [ $((i % 6)) -eq 0 ] && echo "Still waiting for CI... ${i}0s elapsed (attempt $i/180)"
+            [ $((i % 6)) -eq 0 ] && echo "Still waiting for CI... $(($(date +%s) - START))s elapsed"
             sleep 10
           done
 
-          echo "::error::CI did not complete within 30 minutes for $SHA. Nothing was tagged."
+          echo "::error::CI did not complete within 100 minutes for $SHA. Nothing was tagged."
           exit 1
 
   release:
@@ -123,8 +131,8 @@ jobs:
     if: ${{ !cancelled() && needs.guard.result == 'success' && (needs.ci.result == 'success' || needs.ci.result == 'skipped') }}
     runs-on: autops-kube-kure
     # Must hold the steps before the wait (seconds), up to 2 minutes for
-    # Release / Publish to start and the 75 minutes it may then take.
-    timeout-minutes: 90
+    # Release / Publish to start and the 110 minutes it may then take.
+    timeout-minutes: 125
     permissions:
       contents: write
       actions: read
@@ -214,15 +222,15 @@ jobs:
             exit 1
           fi
 
-          # 75 minutes is the sum of the job limits on Publish's critical path:
-          # Test 40 + goreleaser 30 + post-release 5 (deploy-docs, also 5, runs
+          # 110 minutes is the sum of the job limits on Publish's critical path:
+          # Test 75 + goreleaser 30 + post-release 5 (deploy-docs, also 5, runs
           # beside post-release). Measured at kure v0.2.0-beta.15: goreleaser
           # 52s, post-release 5s, 78s for everything but Test, so even a Test
-          # that uses all 40 minutes finishes about 33 minutes inside this wait.
+          # that uses all 75 minutes finishes about 33 minutes inside this wait.
           # The deadline is elapsed time, not a poll count: each poll's gh call
           # adds to its 10s sleep.
           START=$(date +%s)
-          DEADLINE=$((START + 75 * 60))
+          DEADLINE=$((START + 110 * 60))
           i=0
           echo "Watching run $RUN_ID..."
           while [ "$(date +%s)" -lt "$DEADLINE" ]; do
@@ -242,5 +250,5 @@ jobs:
             [ $((i % 6)) -eq 0 ] && echo "Still waiting for Release / Publish... $(($(date +%s) - START))s elapsed"
             sleep 10
           done
-          echo "::error::Release / Publish did not complete within 75 minutes for $TAG."
+          echo "::error::Release / Publish did not complete within 110 minutes for $TAG."
           exit 1
