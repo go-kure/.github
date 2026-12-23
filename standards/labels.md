@@ -54,7 +54,8 @@ so the settings audit doesn't require it org-wide.
 
 `pin-impact-ack` `#006B75` — acknowledges that `check-pin-impact.sh`'s blast-radius report on a
 go-kure/.github pin bump was reviewed and the flagged change is the intended one. The `pin-impact`
-job reads it and lets that reviewed impact pass. Adding it starts no run; how it takes effect is in
+job reads it and lets that reviewed impact pass, on a same-repository pull request only. Adding it
+starts no run; how it takes effect is in
 [`../docs/standards.md`](../docs/standards.md), "Pin-impact-ack". Scoped to the two repos that carry
 the gate (`kure`, `launcher`).
 
