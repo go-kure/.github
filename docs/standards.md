@@ -637,8 +637,12 @@ lines actually reference — "changed" and "consumed" are different sets; a file
 `standards/labels.md` routinely shows up changed but not consumed, since it's governance prose, not
 something either repo's CI executes. A changed-and-consumed path (in practice, almost always
 `scripts/check-doc-gate.sh`, the one script kure/launcher invoke directly rather than via a
-composite action) fails the job and blocks merge until a human reviews the diff and adds the
-`pin-impact-ack` label.
+composite action) fails the job and blocks merge until the gate passes with a human's
+acknowledgment: the `pin-impact-ack` label, set after reviewing the diff.
+
+**Same-repository pull requests only.** The gate forces `PIN_IMPACT_ACK=false` on a fork pull
+request, regardless of labels, and the strip step below never runs there: a fork pull request has no
+acknowledgment path at all. The rest of this section is about a same-repository one.
 
 **Adding the label starts no run** (go-kure/kure#1504). Neither repository declares the `labeled`
 trigger: a label added seconds after a push started a second run for the same commit, that run
@@ -660,10 +664,6 @@ does not strip it, although it replays the same event. Equal times strip, as doe
 cannot read, and a removal that fails leaves the ack ignored for that run. One limit: a re-run of an
 *older* head's run keeps an ack applied for a newer one. Only that older commit's checks can turn
 green, and the current head does not inherit them.
-
-**Same-repository pull requests only.** The strip step never runs on a fork pull request, and the
-gate forces `PIN_IMPACT_ACK=false` there, regardless of labels. A fork pull request has no
-acknowledgment path at all.
 
 ### Vulnerability gating (govulncheck)
 
