@@ -39,7 +39,7 @@ EXPECTED="$(
   cat <<'EOF'
     name: Test
     runs-on: autops-kube-kure
-    timeout-minutes: 40
+    timeout-minutes: 75
     permissions:
       contents: read
     steps:
@@ -74,7 +74,7 @@ EXPECTED="$(
       - name: Run tests
         env:
           CGO_ENABLED: "1"
-        run: go test -v -race -timeout 25m ./...
+        run: go test -v -race -timeout 45m ./...
 EOF
 )"
 
@@ -228,7 +228,7 @@ awk '
 expect_fail "a save step after the tests" "$CACHE" "$tmp/with-save"
 
 # The job gets its own Go cache directory.
-sed 's/^    timeout-minutes: 40$/&\n    env:\n      GOCACHE: ${{ runner.temp }}\/go-build/' "$WF" > "$tmp/job-gocache-env"
+sed 's/^    timeout-minutes: 75$/&\n    env:\n      GOCACHE: ${{ runner.temp }}\/go-build/' "$WF" > "$tmp/job-gocache-env"
 expect_fail "a GOCACHE in the job environment" "$STEPS" "$tmp/job-gocache-env"
 
 # The workflow gets an environment of its own.
