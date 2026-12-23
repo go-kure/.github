@@ -53,10 +53,10 @@ so the settings audit doesn't require it org-wide.
 **Process labels** (no category prefix): `docs-skip` `#FBCA04` — maintainer-only PR label that bypasses the documentation-sync CI gate (see the Documentation Sync standard in [`../docs/standards.md`](../docs/standards.md)). Not for self-application. The colour is deliberately **not** the `area/` namespace purple it carried until 2026-08-28: a process label that repaints itself as a subsystem is unreadable in a label list, and the audit now rewrites live colour, so a wrong value here reaches every repo.
 
 `pin-impact-ack` `#006B75` — acknowledges that `check-pin-impact.sh`'s blast-radius report on a
-go-kure/.github pin bump was reviewed and the flagged change is the intended one. Unlike
-`docs-skip` it gates nothing: no script reads this label, it exists purely so a reviewer scanning
-a PR list can see the blast-radius finding was addressed rather than missed. Scoped to the two
-repos that carry the `pin-impact` gate (`kure`, `launcher`).
+go-kure/.github pin bump was reviewed and the flagged change is the intended one. The `pin-impact`
+job reads it and lets that reviewed impact pass. Adding it starts no run; how it takes effect is in
+[`../docs/standards.md`](../docs/standards.md), "Pin-impact-ack". Scoped to the two repos that carry
+the gate (`kure`, `launcher`).
 
 `auto-rebase` `#0E8A16` — opt-in request for the auto-rebase workflow (go-kure/.github#396): only a PR
 carrying it is rebased on `main`, when `main` moves or when the label is added. Add it to the PR that

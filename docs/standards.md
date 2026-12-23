@@ -421,8 +421,9 @@ out of the queue with all four checks green, and a person queued it by hand. The
 is not proven. Tracker: `go-kure/.github#398`.
 
 A failed `build` check from a cancelled duplicate run does not explain the stall on its own. Every
-bot PR gets its labels after it opens, each label event starts a CI run, and `cancel-in-progress`
-cancels the competing runs. GitHub does not promise which one survives. The `build` job used to run
+bot PR gets its labels after it opens, and until go-kure/kure#1504 each label event started a CI run
+in `go-kure/kure` and `go-kure/launcher`, where `cancel-in-progress` cancels the competing runs.
+GitHub does not promise which one survives. The `build` job used to run
 with `if: always()` and its script exits with an error when a job it needs was cancelled, so a
 cancelled run could leave a failed `build`. In `go-kure/kure` and `go-kure/launcher` the job now
 runs with `if: ${{ !cancelled() }}`: a run cancelled before the gate starts reports `build` as
@@ -433,10 +434,9 @@ The one open lead is the run order. In `go-kure/launcher#1561` three runs starte
 seconds (43440263429, 43440265522 and 43440265819). Concurrency kept the middle run, which
 passed, and cancelled the newest. In every other sampled PR where concurrency cancelled a run,
 the surviving run was the newest. The
-hypothesis, not proven, is that auto-merge follows the newest check suite. If it holds, a real fix
-belongs in the `ci.yml` of `go-kure/kure` and `go-kure/launcher`, where the `labeled` and
-`unlabeled` triggers together with `cancel-in-progress: true` allow the race. This repository does
-not hold that file.
+hypothesis, not proven, is that auto-merge follows the newest check suite. The `ci.yml` of
+`go-kure/kure` and `go-kure/launcher` no longer declares `labeled`, so the labels a bot PR gets
+start no run; whether that ends the stall is not measured.
 
 **Check before you act.** Treat a Renovate PR as a suspected match only when all of these hold, 10
 minutes after the last required check passed:
@@ -637,23 +637,32 @@ lines actually reference — "changed" and "consumed" are different sets; a file
 `standards/labels.md` routinely shows up changed but not consumed, since it's governance prose, not
 something either repo's CI executes. A changed-and-consumed path (in practice, almost always
 `scripts/check-doc-gate.sh`, the one script kure/launcher invoke directly rather than via a
-composite action) fails the job and blocks merge until a human reviews the diff and adds the
-`pin-impact-ack` label.
+composite action) fails the job and blocks merge until a human reviews the diff, adds the
+`pin-impact-ack` label and re-runs the failed jobs.
 
-**Gotcha: acking via `gh run rerun` on a stale run silently fails.** The job's `strip-ack` step
-removes `pin-impact-ack` on genuine new pushes, so an ack from a prior commit can't silently cover
-a later, unreviewed diff — but its `if:` condition reads `github.event.action`, which is frozen at
-whatever triggered that run *originally* (`synchronize` or `reopened`). Re-running an old failed
-run replays that same frozen condition and strips a freshly-added ack again, before the gate step
-re-checks it — even though nothing was actually pushed. The job then fails exactly as before, which
-reads as "the ack didn't take." **It did — re-running the stale run undid it.** Add (or re-add) the
-label and leave the resulting fresh `labeled`-triggered run alone instead; that event's `action` is
-`labeled`, so `strip-ack`'s condition correctly skips it and the ack survives to the gate check.
+**Adding the label starts no run** (go-kure/kure#1504). Neither repository declares the `labeled`
+trigger: a label added seconds after a push started a second run for the same commit, that run
+cancelled the first, and a run cancelled before a job started cannot be re-run. So after reviewing
+the diff, add the label, wait for the run to end, then re-run its failed jobs:
 
-**This gotcha, too, is scoped to same-repository PRs.** `strip-ack`'s `if:` also requires the PR's
-head repository to equal the current repository, so it never runs at all on a fork PR — but that's
-moot: the gate step separately forces `PIN_IMPACT_ACK=false` unconditionally for forks, regardless
-of labels. A fork PR has no acknowledgment path at all.
+```bash
+gh run rerun <run-id> --failed
+```
+
+The gate reads the pull request's labels live, so the re-run sees the label. Removing a label still
+starts a run (`unlabeled`), so withdrawing an ack is evaluated on its own.
+
+**An ack does not outlive a push.** On `synchronize` and `reopened`, each repository's
+`scripts/strip-stale-ack.sh` removes `pin-impact-ack` unless it was applied after that run was
+created. A run's creation time is the same on every re-run, so the re-run that honours a new ack
+does not strip it, although it replays the same event. Equal times strip, as does a time the script
+cannot read, and a removal that fails leaves the ack ignored for that run. One limit: a re-run of an
+*older* head's run keeps an ack applied for a newer one. Only that older commit's checks can turn
+green, and the current head does not inherit them.
+
+**Same-repository pull requests only.** The strip step never runs on a fork pull request, and the
+gate forces `PIN_IMPACT_ACK=false` there, regardless of labels. A fork pull request has no
+acknowledgment path at all.
 
 ### Vulnerability gating (govulncheck)
 
