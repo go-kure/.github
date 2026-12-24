@@ -49,8 +49,30 @@ git pull --rebase
 git rebase main
 ```
 
-## Opening Issues
+## Before you open a pull request
 
-Please open an issue before submitting a PR for significant changes. Use the issue templates:
-- **Bug Report** — for something that isn't working
-- **Feature Request** — for new features or enhancements
+- Pick an issue that is open and that nobody works on. For anything bigger than a small repair, ask in the issue first.
+  If there is no issue for such a change, open one. Use the issue templates:
+  - **Bug Report** — for something that isn't working
+  - **Feature Request** — for new features or enhancements
+- Keep one pull request open at a time.
+- Run `mise run test` and give the result in the pull request. If you cannot run it, say why.
+- By opening a pull request you state that you may give us this work under the project's licence (`LICENSE`).
+
+## Changes written with AI
+
+You may use AI tools. We use them too. We ask three things:
+
+1. Name the tool, and say what you checked yourself.
+2. Make sure that you understand the change. We ask one question about it, and we expect an answer in your own words.
+3. Do not send changes to the build, CI, dependencies, logins or permissions. Open an issue instead. We write such a change
+   ourselves and give you credit for the idea.
+
+We ask the same when a change looks automated and does not say so. If we get no answer in 14 days, we close the pull request. You
+can open it again when you have time.
+
+## How we review
+
+A maintainer reads every change from outside: first its security, then whether it fits the design, is correct and tested, keeps
+existing users working, and can be maintained by us. The checks start only after a maintainer allows them. A new push needs a new
+look. We may ask for changes, or make the repair ourselves with credit to you.
