@@ -1917,6 +1917,45 @@ um_out="$(
 )"
 assert_eq "#518: a failed policy read fails the accessor and yields no value" "rc=1" "$um_out"
 
+# --all runs each audit under `|| true`, which turns errexit off: a failed
+# policy read must be handled at the reader, or its empty value is written.
+: >"$UM_LOG"
+um_out="$(
+    (
+        um_gh
+        # shellcheck disable=SC2317,SC2329 # replaces the sourced helpers for this one call
+        gh_policy_value() { return 1; }
+        # shellcheck disable=SC2317,SC2329
+        security_endpoint_status() { echo enabled; }
+        APPLY_FAILURES=()
+        SETTINGS_OK=0
+        SETTINGS_MISSING=0
+        audit_security_settings kure true >"$ESEC_OUT" 2>&1 || true
+        echo "OK=$SETTINGS_OK MISSING=$SETTINGS_MISSING"
+        cat "$UM_LOG"
+        for f in "${APPLY_FAILURES[@]}"; do echo "FAILURE $f"; done
+    )
+)"
+assert_eq "#518: an unreadable policy key writes nothing under --all" "0" "$(grep -c '^WRITE ' <<<"$um_out")"
+assert_eq "#518: and counts each of the five as unaudited" "OK=0 MISSING=5" "$(head -n1 <<<"$um_out")"
+assert_eq "#518: and records each as an apply failure" "5" "$(grep -c '^FAILURE kure: security\.[a-z_]* unreadable in policy' <<<"$um_out")"
+
+imp_out="$(
+    (
+        um_gh
+        # shellcheck disable=SC2317,SC2329 # replaces the sourced helpers for this one call
+        gh_policy_json() { echo null; }
+        # shellcheck disable=SC2317,SC2329
+        gh_policy_value() { case "$2" in security.*) return 1 ;; *) echo null ;; esac; }
+        # shellcheck disable=SC2317,SC2329
+        ruleset_names() { :; }
+        import_repo kure 2>&1 || echo "import rc=$?"
+    )
+)"
+assert_contains "#518: --import with an unreadable policy key exits 1" "$imp_out" "import rc=1"
+assert_eq "#518: and never says nothing to import" "0" "$(grep -c 'nothing to import' <<<"$imp_out")"
+assert_eq "#518: and imports no security value on it" "null" "$(grep -v -e '^#' -e '^import rc=' <<<"$imp_out" | yq -r '.kure.security')"
+
 # ---------------------------------------------------------------------------
 # go-kure/.github#518: --apply deletes an extra label only when a read shows no
 # issue and no pull request carries it. lu_gh answers the issues read with

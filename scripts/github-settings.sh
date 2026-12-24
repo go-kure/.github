@@ -1523,6 +1523,19 @@ security_policy_value() {
     printf '%s\n' "$value"
 }
 
+# A security key whose policy read failed is unaudited, like an unreadable
+# endpoint: drift in audit, a recorded failure with --apply, nothing written.
+# Every reader handles this itself, because --all runs the audit under
+# `|| true`, where errexit does not stop on the failed assignment.
+security_policy_unread() {
+    local repo="$1" key="$2" apply="$3"
+    SETTINGS_MISSING=$((SETTINGS_MISSING + 1))
+    echo -e "  ${RED}FAILED${NC}: Could not read security.$key from policy — not audited"
+    if [ "$apply" = "true" ]; then
+        record_apply_failure "$repo: security.$key unreadable in policy, not audited"
+    fi
+}
+
 # Print "enabled" or "disabled" for one SECURITY_ENDPOINT_KEYS key of REPO.
 # Fails, printing nothing, when the endpoint cannot be read or answers with a
 # body that holds neither known value (an empty body included, which -e
@@ -1587,7 +1600,10 @@ audit_security_settings() {
 
     for key in "${patch_keys[@]}"; do
         local expected actual
-        expected=$(security_policy_value "$repo" "$key")
+        if ! expected=$(security_policy_value "$repo" "$key"); then
+            security_policy_unread "$repo" "$key" "$apply"
+            continue
+        fi
         [ "$expected" = "null" ] && continue # not declared or unmanaged — skip, don't report as drift
         actual=$(echo "$settings" | jq -r ".security_and_analysis.$key.status // \"disabled\"")
 
@@ -1616,7 +1632,10 @@ audit_security_settings() {
     fi
 
     local expected_dsu actual_dsu
-    expected_dsu=$(security_policy_value "$repo" dependabot_security_updates)
+    if ! expected_dsu=$(security_policy_value "$repo" dependabot_security_updates); then
+        security_policy_unread "$repo" dependabot_security_updates "$apply"
+        expected_dsu=null
+    fi
     if [ "$expected_dsu" != "null" ]; then
         actual_dsu=$(echo "$settings" | jq -r '.security_and_analysis.dependabot_security_updates.status // "disabled"')
         if [ "$actual_dsu" = "$expected_dsu" ]; then
@@ -1645,7 +1664,10 @@ audit_security_settings() {
     # written on a guess.
     local ekey expected_e actual_e
     for ekey in "${SECURITY_ENDPOINT_KEYS[@]}"; do
-        expected_e=$(security_policy_value "$repo" "$ekey")
+        if ! expected_e=$(security_policy_value "$repo" "$ekey"); then
+            security_policy_unread "$repo" "$ekey" "$apply"
+            continue
+        fi
         [ "$expected_e" = "null" ] && continue
         if ! actual_e=$(security_endpoint_status "$repo" "$ekey"); then
             SETTINGS_MISSING=$((SETTINGS_MISSING + 1))
@@ -2317,10 +2339,14 @@ import_repo() {
         fi
     done
 
-    local security_json="{}"
+    local security_json="{}" security_fetch_ok=true
     for key in secret_scanning secret_scanning_push_protection dependabot_security_updates; do
         local expected actual
-        expected=$(security_policy_value "$repo" "$key")
+        if ! expected=$(security_policy_value "$repo" "$key"); then
+            security_fetch_ok=false
+            echo "# WARNING: could not read security.$key from policy for $repo — its drift skipped this run" >&2
+            continue
+        fi
         [ "$expected" = "null" ] && continue
         actual=$(echo "$settings" | jq -r ".security_and_analysis.$key.status // \"disabled\"")
         if [ "$actual" != "$expected" ]; then
@@ -2331,9 +2357,13 @@ import_repo() {
     # The two keys with their own endpoints: one that cannot be read is warned
     # about and keeps the "nothing to import" line from printing, like an
     # Actions endpoint below.
-    local security_fetch_ok=true expected actual
+    local expected actual
     for key in "${SECURITY_ENDPOINT_KEYS[@]}"; do
-        expected=$(security_policy_value "$repo" "$key")
+        if ! expected=$(security_policy_value "$repo" "$key"); then
+            security_fetch_ok=false
+            echo "# WARNING: could not read security.$key from policy for $repo — its drift skipped this run" >&2
+            continue
+        fi
         [ "$expected" = "null" ] && continue
         if ! actual=$(security_endpoint_status "$repo" "$key"); then
             security_fetch_ok=false
