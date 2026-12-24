@@ -745,8 +745,9 @@ refuses a key the script does not read, at every tier: the top level, `github_de
 override, `github_org`, each ruleset with its conditions and bypass actors, and each rule's
 parameters. An exact lookup would miss a misspelled key and apply the default, or an incomplete
 rule, in its place. Values are typed, and enums hold wherever `--apply` would act on a typo:
-`security:` values must be `enabled` or `disabled`, because the audit applies any other value
-as `disabled`, which for `dependabot_security_updates` is a live DELETE. `github_defaults` must
+`security:` values must be `enabled` or `disabled`, or `unmanaged` in a `github_repos`
+override ([Security](#security)), because the script would write any other value as
+`disabled`, which for `dependabot_security_updates` is a live DELETE. `github_defaults` must
 declare every repo setting and all five `security:` keys, because the audit skips a security key
 no tier declares; a `github_repos` override may set any subset. The `actions:` block is optional,
 but a `github_defaults` one must set all four of its keys, with `default_workflow_permissions`
@@ -814,6 +815,20 @@ key to disabled with a one-line reason beside it, or an apply would fight its wo
 (drift in audit mode, a recorded failure with `--apply`, an incomplete `--import`), never read as
 `disabled`.
 
+A repository that is not offered one of these settings (a private repository on a plan without
+it) sets that key to `unmanaged` in its `github_repos` override, with a one-line reason beside
+it. Audit then prints `SKIP: security.<key> is not managed by policy` and counts neither drift
+nor failure, `--apply` writes nothing for the key, and `--import` leaves it out without a
+warning. All five keys take the value; `github_defaults` refuses it. Without it, the script
+does not infer "not offered" from a 403 or 404.
+
+```yaml
+github_repos:
+  example-private-repo:
+    security:
+      code_scanning: unmanaged  # private repository, plan does not offer it
+```
+
 `dependabot_security_updates` stays `enabled` by default for `go-kure.github.io`, the org's one
 remaining Dependabot repo (see [Dependency Management](#dependency-management)) — it has no
 `renovate.json` and no other source of vulnerability alerts. The three repos that extend the
@@ -861,6 +876,15 @@ to it. `--import` prints the live value of each drifted managed key under `actio
 actions list (`allowed_actions`, `selected_actions`) and runner groups are not modeled per
 repository. The organization-wide equivalents are under
 [Organization Actions permissions](#organization-actions-permissions).
+
+### Extra labels
+
+A live label that `standards/labels.json` does not declare for a repository is reported as
+`EXTRA`. `--apply` deletes it only when a read shows that no issue and no pull request carries
+it; with issues switched off, pull requests are still counted. It keeps the label, with a
+`SKIP` line, when one carries it, when the read fails or does not answer with a list, or when
+the name holds a comma (the read cannot ask for such a name). Discussions are not counted, so a
+label that only a Discussion carries is deleted.
 
 ### Rulesets (branch protection)
 

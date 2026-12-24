@@ -257,9 +257,15 @@ assert_eq "schema: security declares exactly the five keys audit_security_settin
 assert_eq "schema: the two keys read from their own endpoints are SECURITY_ENDPOINT_KEYS" \
     '["code_scanning","private_vulnerability_reporting"]' \
     "$(bash_array_to_json "${SECURITY_ENDPOINT_KEYS[@]}" | jq -c 'sort')"
-assert_eq "schema: the defaults security block types the same five keys and requires them all" "true" \
-    "$(jq -c '.definitions | .security_defaults.properties == .security.properties
+assert_eq "schema: the defaults security block declares the same five keys and requires them all" "true" \
+    "$(jq -c '.definitions | (.security_defaults.properties | keys) == (.security.properties | keys)
         and (.security_defaults.required | sort) == (.security.properties | keys | sort)' <<<"$policy_schema_json")"
+# go-kure/.github#518: only an override may opt a key out.
+assert_eq "schema: every default security key is a status and every override one an override_status" "true" \
+    "$(jq -c '.definitions | all(.security_defaults.properties[]; .["$ref"] == "#/definitions/status")
+        and all(.security.properties[]; .["$ref"] == "#/definitions/override_status")' <<<"$policy_schema_json")"
+assert_eq "schema: override_status is status plus exactly unmanaged" '[["unmanaged"],[]]' \
+    "$(jq -c '.definitions | [(.override_status.enum // []) - .status.enum, .status.enum - (.override_status.enum // [])]' <<<"$policy_schema_json")"
 # go-kure/.github#158, #336: the repo actions block is pinned to the three repo
 # registries the same way, at both tiers.
 repo_actions_keys_json=$(bash_array_to_json "${REPO_ACTIONS_PERMISSIONS_KEYS[@]}" "${REPO_ACTIONS_WORKFLOW_KEYS[@]}" "${REPO_ACTIONS_FORK_KEYS[@]}" | jq -c 'sort')
@@ -1357,7 +1363,7 @@ fail_writes_gh() {
     gh() {
         case " $* " in
             *" --method "*) echo "HTTP 422: stub write refused" >&2; return 1 ;;
-            *"issue list"*) echo 0 ;;
+            *"/issues?"*) echo 0 ;;
             *"/rulesets?includes_parents=false"*) printf '%s\n' "${STUB_RULESETS:-[]}" ;;
             *"/branches/main/protection"*) return 0 ;;
             *"/actions/permissions/fork-pr-contributor-approval "*) echo '{"approval_policy": "first_time_contributors"}' ;;
@@ -1781,6 +1787,186 @@ assert_eq "#505: an unexpected body is no false OK for a policy that wants disab
     "$(ESEC_OVERRIDE='{"private_vulnerability_reporting": "disabled", "code_scanning": "disabled"}' ESEC_PVR='{}' ESEC_CS='{}' run_esec kure false | head -n1)"
 assert_eq "#505: --import with an unexpected body exits 1" "1" \
     "$(ESEC_PVR='{}' ESEC_CS="$ESEC_ON_CS" esec_import_rc)"
+
+# ---------------------------------------------------------------------------
+# go-kure/.github#518: a github_repos override can set a security key to
+# "unmanaged". um_gh logs every write as "WRITE <METHOD> <path> <body>" and
+# every read of the two security endpoints as "READ <path>"; those reads fail,
+# as they do where the repository is not offered the feature. Every other read
+# answers {}, so every governed key reads as disabled.
+# ---------------------------------------------------------------------------
+UM_ALL='{"secret_scanning": "unmanaged", "secret_scanning_push_protection": "unmanaged", "dependabot_security_updates": "unmanaged", "private_vulnerability_reporting": "unmanaged", "code_scanning": "unmanaged"}'
+
+um_rc=$( (POLICY_JSON="$(jq --argjson o "$UM_ALL" '.github_repos.kure.security = $o' <<<"$POLICY_JSON")" validate_policy) >/dev/null 2>&1; echo $? )
+assert_eq "#518: validate_policy accepts unmanaged for all five keys in an override" "0" "$um_rc"
+for um_key in secret_scanning secret_scanning_push_protection dependabot_security_updates private_vulnerability_reporting code_scanning; do
+    schema_reject "unmanaged $um_key in github_defaults" ".github_defaults.security.$um_key = \"unmanaged\"" \
+        "github_defaults.security.$um_key: \"unmanaged\" is not one of"
+done
+schema_reject "a misspelled unmanaged in an override" '.github_repos.kure.security.code_scanning = "unmanged"' \
+    'github_repos.kure.security.code_scanning: "unmanged" is not one of'
+
+# A reader that bypasses the accessor would treat "unmanaged" as a value and
+# write "disabled" for it.
+assert_eq "#518: only the security accessors read security keys from policy" \
+    "security_policy_value security_unmanaged" \
+    "$(awk '/^[[:space:]]*#/ {next} /^[A-Za-z_0-9]+\(\)/ {fn = $1; sub(/\(\).*/, "", fn)} /gh_policy_(value|json) .*security\./ {print fn}' \
+        "$ROOT/scripts/github-settings.sh" | sort -u | xargs)"
+
+UM_LOG="$drift_fixture_dir/unmanaged-calls.log"
+um_gh() {
+    # shellcheck disable=SC2317,SC2329 # invoked indirectly by the functions under test
+    gh() {
+        local method="" prev="" a payload=""
+        for a in "$@"; do
+            [ "$prev" = --method ] && method="$a"
+            prev="$a"
+        done
+        if [ -n "$method" ]; then
+            [ "$method" = PATCH ] && payload="$(jq -Sc .)"
+            printf 'WRITE %s %s %s\n' "$method" "${2#"repos/$GITHUB_ORG/"}" "$payload" >>"$UM_LOG"
+            return 0
+        fi
+        case "$2" in
+            */private-vulnerability-reporting | */code-scanning/default-setup)
+                printf 'READ %s\n' "${2#"repos/$GITHUB_ORG/"}" >>"$UM_LOG"
+                return 1
+                ;;
+            *) echo '{}' ;;
+        esac
+    }
+}
+# run_um OVERRIDE APPLY: kure's security audit with every default "enabled" and
+# OVERRIDE as its security block. Prints the counters, the calls, the recorded
+# apply failures and the audit output.
+run_um() {
+    local policy apply="$2"
+    policy=$(jq --argjson o "$1" '.github_defaults.security |= map_values("enabled")
+        | .github_repos |= map_values(del(.security))
+        | .github_repos.kure.security = $o' <<<"$POLICY_JSON")
+    : >"$UM_LOG"
+    (
+        um_gh
+        POLICY_JSON="$policy"
+        APPLY_FAILURES=()
+        SETTINGS_OK=0
+        SETTINGS_MISSING=0
+        audit_security_settings kure "$apply" >"$ESEC_OUT" 2>&1
+        echo "OK=$SETTINGS_OK MISSING=$SETTINGS_MISSING"
+        cat "$UM_LOG"
+        for f in "${APPLY_FAILURES[@]}"; do echo "FAILURE $f"; done
+        cat "$ESEC_OUT"
+    )
+}
+
+um_out="$(run_um '{}' true)"
+assert_eq "#518: control: without the opt-out all five keys are drift" "OK=0 MISSING=5" "$(head -n1 <<<"$um_out")"
+assert_eq "#518: control: apply writes the settings PATCH and the Dependabot PUT" "2" "$(grep -c '^WRITE ' <<<"$um_out")"
+assert_eq "#518: control: and records both unreadable endpoints" "2" "$(grep -c '^FAILURE ' <<<"$um_out")"
+
+for um_apply in false true; do
+    um_out="$(run_um "$UM_ALL" "$um_apply")"
+    assert_eq "#518: unmanaged keys count neither OK nor drift (apply=$um_apply)" "OK=0 MISSING=0" "$(head -n1 <<<"$um_out")"
+    assert_eq "#518: and write and read nothing (apply=$um_apply)" "0" "$(grep -c -E '^(WRITE|READ) ' <<<"$um_out")"
+    assert_eq "#518: and record no apply failure (apply=$um_apply)" "0" "$(grep -c '^FAILURE ' <<<"$um_out")"
+    assert_eq "#518: and print one SKIP line per key (apply=$um_apply)" "5" \
+        "$(grep -c -E 'SKIP: security\.[a-z_]+ is not managed by policy' <<<"$um_out")"
+done
+
+um_out="$(run_um '{"secret_scanning": "unmanaged"}' true)"
+assert_contains "#518: an unmanaged key is left out of the PATCH that writes the others" "$um_out" \
+    'WRITE PATCH kure {"security_and_analysis":{"secret_scanning_push_protection":{"status":"enabled"}}}'
+
+# --import: every other section is stubbed to match, so the security keys alone
+# decide whether there is anything to import.
+import_um() {
+    : >"$UM_LOG"
+    (
+        um_gh
+        # shellcheck disable=SC2317,SC2329 # replaces the sourced helpers for this one call
+        gh_policy_json() { echo null; }
+        # shellcheck disable=SC2317,SC2329
+        gh_policy_value() { case "$2" in security.*) echo "$UM_VALUE" ;; *) echo null ;; esac; }
+        # shellcheck disable=SC2317,SC2329
+        ruleset_names() { :; }
+        import_repo kure 2>&1
+    )
+}
+imp_out="$(UM_VALUE=unmanaged import_um)"
+imp_rc=$?
+assert_eq "#518: --import with every security key unmanaged says nothing to import" "1" "$(grep -c 'nothing to import' <<<"$imp_out")"
+assert_eq "#518: and warns about none of them" "0" "$(grep -c 'WARNING' <<<"$imp_out")"
+assert_eq "#518: and reads neither endpoint" "0" "$(grep -c '^READ ' "$UM_LOG")"
+assert_eq "#518: and exits 0" "0" "$imp_rc"
+imp_out="$(UM_VALUE=enabled import_um)"
+assert_eq "#518: control: the same import with the keys managed is not empty" "0" "$(grep -c 'nothing to import' <<<"$imp_out")"
+
+# ---------------------------------------------------------------------------
+# go-kure/.github#518: --apply deletes an extra label only when a read shows no
+# issue and no pull request carries it. lu_gh answers the issues read with
+# $LU_BODY through the script's own --jq (FAIL is a refused read), answers
+# `gh issue list`, which ignores pull requests and fails where issues are off,
+# with $LU_ISSUE_LIST, and logs reads and writes to $LU_LOG.
+# ---------------------------------------------------------------------------
+LU_LOG="$drift_fixture_dir/label-use-calls.log"
+run_label_use() {
+    local name="$1"
+    : >"$LU_LOG"
+    (
+        # shellcheck disable=SC2317,SC2329 # invoked indirectly by audit_labels
+        gh() {
+            local method="" prev="" a filter=""
+            for a in "$@"; do
+                [ "$prev" = --method ] && method="$a"
+                [ "$prev" = --jq ] && filter="$a"
+                prev="$a"
+            done
+            if [ -n "$method" ]; then
+                printf 'WRITE %s %s\n' "$method" "${2#"repos/$GITHUB_ORG/"}" >>"$LU_LOG"
+                return 0
+            fi
+            if [ "$1 $2" = "issue list" ]; then
+                [ "$LU_ISSUE_LIST" = FAIL ] && return 1
+                echo "$LU_ISSUE_LIST"
+                return 0
+            fi
+            printf 'READ %s\n' "${2#"repos/$GITHUB_ORG/"}" >>"$LU_LOG"
+            if [ "$LU_BODY" = FAIL ]; then
+                printf '%s\n' '{"message":"Resource not accessible by integration","status":"403"}'
+                return 1
+            fi
+            jq -r "$filter" <<<"$LU_BODY"
+        }
+        # shellcheck disable=SC2317,SC2329 # invoked indirectly by audit_labels
+        get_github_labels() { printf '%s\x1f000000\x1fx\n' "$name"; }
+        # shellcheck disable=SC2034 # read by audit_labels() via global scope
+        LABELS_FILE="$APPLY_LABELS_FILE"
+        APPLY_FAILURES=()
+        audit_labels label-repo true 2>&1
+        cat "$LU_LOG"
+    )
+}
+
+lu_out="$(LU_ISSUE_LIST=0 LU_BODY='[]' run_label_use junk)"
+assert_contains "#518: control: an unused extra label is deleted" "$lu_out" "WRITE DELETE label-repo/labels/junk"
+lu_out="$(LU_ISSUE_LIST=0 LU_BODY='[{"number": 3, "pull_request": {}}]' run_label_use junk)"
+assert_eq "#518: a label only a pull request carries is kept" "0" "$(grep -c '^WRITE DELETE ' <<<"$lu_out")"
+assert_contains "#518: and the line says what uses it" "$lu_out" "SKIP: junk (in use by an issue or pull request, manual removal required)"
+lu_out="$(LU_ISSUE_LIST=FAIL LU_BODY='[]' run_label_use junk)"
+assert_contains "#518: with issues switched off an unused label is deleted" "$lu_out" "WRITE DELETE label-repo/labels/junk"
+for lu_body in FAIL '{}' 'null' ''; do
+    lu_issue_list=0
+    [ "$lu_body" = FAIL ] && lu_issue_list=FAIL
+    lu_out="$(LU_ISSUE_LIST="$lu_issue_list" LU_BODY="$lu_body" run_label_use junk)"
+    assert_eq "#518: a label whose use cannot be read is kept ($lu_body)" "0" "$(grep -c '^WRITE DELETE ' <<<"$lu_out")"
+    assert_contains "#518: and the line says so ($lu_body)" "$lu_out" "SKIP: junk (use could not be read, manual removal required)"
+done
+lu_out="$(LU_ISSUE_LIST=0 LU_BODY='[]' run_label_use 'a,b')"
+assert_eq "#518: a name holding a comma is neither queried nor deleted" "0" "$(grep -c -E '^(READ |WRITE DELETE )' <<<"$lu_out")"
+assert_contains "#518: and the line says why" "$lu_out" "SKIP: a,b (name holds a comma, use cannot be counted, manual removal required)"
+lu_out="$(LU_ISSUE_LIST=0 LU_BODY='[]' run_label_use 'a b/c&d')"
+assert_contains "#518: the label name is percent-encoded in the read" "$lu_out" \
+    "READ label-repo/issues?state=all&per_page=1&labels=a%20b%2Fc%26d"
 
 # ---------------------------------------------------------------------------
 # Repository Actions permissions (go-kure/.github#158). act_gh stubs the two
