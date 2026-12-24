@@ -90,15 +90,15 @@
     "squash_merge_commit_title": { "type": "string", "enum": ["PR_TITLE", "COMMIT_OR_PR_TITLE"] },
     "squash_merge_commit_message": { "type": "string", "enum": ["PR_BODY", "COMMIT_MESSAGES", "BLANK"] },
     "security": {
-      "description": "security_and_analysis status strings. --apply treats anything but \"enabled\" as a request to turn the setting off, so a value outside the enum must never reach it.",
+      "description": "A github_repos override's security block. --apply treats anything but \"enabled\" as a request to turn the setting off, so a value outside the enum must never reach it; the script reads \"unmanaged\" as not declared and never writes it.",
       "type": ["object", "null"],
       "additionalProperties": false,
       "properties": {
-        "secret_scanning": { "$ref": "#/definitions/status" },
-        "secret_scanning_push_protection": { "$ref": "#/definitions/status" },
-        "dependabot_security_updates": { "$ref": "#/definitions/status" },
-        "private_vulnerability_reporting": { "$ref": "#/definitions/status" },
-        "code_scanning": { "$ref": "#/definitions/status" }
+        "secret_scanning": { "$ref": "#/definitions/override_status" },
+        "secret_scanning_push_protection": { "$ref": "#/definitions/override_status" },
+        "dependabot_security_updates": { "$ref": "#/definitions/override_status" },
+        "private_vulnerability_reporting": { "$ref": "#/definitions/override_status" },
+        "code_scanning": { "$ref": "#/definitions/override_status" }
       }
     },
     "security_defaults": {
@@ -115,6 +115,11 @@
       }
     },
     "status": { "type": "string", "enum": ["enabled", "disabled"] },
+    "override_status": {
+      "description": "A status, or \"unmanaged\": this repository's key is not audited, written or imported, for a setting it is not offered.",
+      "type": "string",
+      "enum": ["enabled", "disabled", "unmanaged"]
+    },
     "approval_policy": {
       "description": "Which outside contributors' fork pull requests need a maintainer to approve their workflow runs (the fork-pr-contributor-approval endpoint's approval_policy).",
       "type": "string",

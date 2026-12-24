@@ -110,7 +110,8 @@ Settings are defined in `governance/repository-settings-policy.yaml` and applied
 wiki/issues/discussions/projects toggles, commit-title/message formats — see `SETTING_KEYS`
 in the script), the `secret_scanning` / `secret_scanning_push_protection` /
 `dependabot_security_updates` / `private_vulnerability_reporting` / `code_scanning` security keys
-(the last two each read from their own endpoint, not the repository GET), opt-in per-repo Actions permissions (an optional
+(the last two each read from their own endpoint, not the repository GET; a `github_repos`
+override can set any of the five to `unmanaged`, for a setting the repository is not offered), opt-in per-repo Actions permissions (an optional
 `actions:` block: `sha_pinning_required`, `default_workflow_permissions`,
 `can_approve_pull_request_reviews`, `approval_policy` — `REPO_ACTIONS_*_KEYS` in the script; a
 repo with no key declared is never read or written; the policy sets `approval_policy` per repo), labels (`standards/labels.json`), and branch
@@ -156,6 +157,9 @@ different things:
 3. Commit and open a PR
 4. After merge, trigger `settings.yml` manually via `workflow_dispatch` with `mode: apply`
    (`repo` defaults to `all`)
+
+`--apply` deletes a label the labels file does not declare only when no issue and no pull
+request carries it; Discussions are not counted (`docs/standards.md` § "Extra labels").
 
 Exit status: audit mode exits 1 when it finds any drift (`--warn-label-drift` leaves label
 colour/description drift out of that; `--report-only` exits 0 and warns instead). `--apply`

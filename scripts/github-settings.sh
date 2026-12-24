@@ -1228,6 +1228,26 @@ url_encode_label() {
     python3 -c "import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1], safe=''))" "$1"
 }
 
+# Print "none" when no issue and no pull request of REPO carries label NAME,
+# else why the label must stay. The issues endpoint lists both, and answers
+# where issues are switched off. Its labels parameter splits on commas, so a
+# name holding one cannot be asked for. A failed read, or an answer that is not
+# a list, is never "none". The query is in the URL: `gh api -f` without
+# --method GET would POST a new issue.
+label_use() {
+    local repo="$1" name="$2" count
+    if [[ "$name" == *,* ]]; then
+        echo "name holds a comma, use cannot be counted"
+    elif ! count=$(gh api "repos/$GITHUB_ORG/$repo/issues?state=all&per_page=1&labels=$(url_encode_label "$name")" \
+        --jq 'if type == "array" then length else error("not a list") end' 2>/dev/null) || [ -z "$count" ]; then
+        echo "use could not be read"
+    elif [ "$count" = "0" ]; then
+        echo "none"
+    else
+        echo "in use by an issue or pull request"
+    fi
+}
+
 # Get current labels for a repo, one '\x1f'-delimited "name\x1fcolor\x1fdescription"
 # row per label. \x1f (ASCII unit separator), not tab: bash `read` treats tab
 # as IFS whitespace regardless of how IFS is set, silently eating an empty
@@ -1403,13 +1423,11 @@ audit_labels() {
         if ! label_expected_on_repo "$existing_name" "$repo"; then
             LABELS_EXTRA=$((LABELS_EXTRA + 1))
             if [ "$apply" = "true" ]; then
-                local issue_count
-                issue_count=$(gh issue list --repo "$GITHUB_ORG/$repo" \
-                    --label "$existing_name" --state all --limit 1 \
-                    --json number --jq 'length' 2>/dev/null || echo "unknown")
-                if [ "$issue_count" != "0" ]; then
+                local use
+                use=$(label_use "$repo" "$existing_name")
+                if [ "$use" != "none" ]; then
                     LABELS_BLOCKED=$((LABELS_BLOCKED + 1))
-                    echo -e "  ${YELLOW}SKIP${NC}: $existing_name (in use — $issue_count issue(s), manual removal required)"
+                    echo -e "  ${YELLOW}SKIP${NC}: $existing_name ($use, manual removal required)"
                 else
                     echo -e "  ${YELLOW}DELETING${NC}: $existing_name"
                     local encoded_name
@@ -1486,6 +1504,22 @@ audit_repo_settings() {
 # each has its own endpoint, read and written by the two helpers below.
 SECURITY_ENDPOINT_KEYS=(private_vulnerability_reporting code_scanning)
 
+# Whether REPO's override opts security.KEY out of management.
+security_unmanaged() {
+    [ "$(gh_policy_value "$1" "security.$2")" = "unmanaged" ]
+}
+
+# The one way to read a security key from policy: "enabled", "disabled" or
+# "null". An unmanaged key reads as "null", so every reader skips it like an
+# undeclared one and none can write it.
+security_policy_value() {
+    if security_unmanaged "$1" "$2"; then
+        echo null
+    else
+        gh_policy_value "$1" "security.$2"
+    fi
+}
+
 # Print "enabled" or "disabled" for one SECURITY_ENDPOINT_KEYS key of REPO.
 # Fails, printing nothing, when the endpoint cannot be read or answers with a
 # body that holds neither known value (an empty body included, which -e
@@ -1541,10 +1575,17 @@ audit_security_settings() {
 
     local fixes="{}"
 
+    local ukey
+    for ukey in "${patch_keys[@]}" dependabot_security_updates "${SECURITY_ENDPOINT_KEYS[@]}"; do
+        if security_unmanaged "$repo" "$ukey"; then
+            echo -e "  ${YELLOW}SKIP${NC}: security.$ukey is not managed by policy"
+        fi
+    done
+
     for key in "${patch_keys[@]}"; do
         local expected actual
-        expected=$(gh_policy_value "$repo" "security.$key")
-        [ "$expected" = "null" ] && continue # not declared in policy — skip, don't report as drift
+        expected=$(security_policy_value "$repo" "$key")
+        [ "$expected" = "null" ] && continue # not declared or unmanaged — skip, don't report as drift
         actual=$(echo "$settings" | jq -r ".security_and_analysis.$key.status // \"disabled\"")
 
         if [ "$actual" = "$expected" ]; then
@@ -1572,7 +1613,7 @@ audit_security_settings() {
     fi
 
     local expected_dsu actual_dsu
-    expected_dsu=$(gh_policy_value "$repo" "security.dependabot_security_updates")
+    expected_dsu=$(security_policy_value "$repo" dependabot_security_updates)
     if [ "$expected_dsu" != "null" ]; then
         actual_dsu=$(echo "$settings" | jq -r '.security_and_analysis.dependabot_security_updates.status // "disabled"')
         if [ "$actual_dsu" = "$expected_dsu" ]; then
@@ -1601,7 +1642,7 @@ audit_security_settings() {
     # written on a guess.
     local ekey expected_e actual_e
     for ekey in "${SECURITY_ENDPOINT_KEYS[@]}"; do
-        expected_e=$(gh_policy_value "$repo" "security.$ekey")
+        expected_e=$(security_policy_value "$repo" "$ekey")
         [ "$expected_e" = "null" ] && continue
         if ! actual_e=$(security_endpoint_status "$repo" "$ekey"); then
             SETTINGS_MISSING=$((SETTINGS_MISSING + 1))
@@ -2276,7 +2317,7 @@ import_repo() {
     local security_json="{}"
     for key in secret_scanning secret_scanning_push_protection dependabot_security_updates; do
         local expected actual
-        expected=$(gh_policy_value "$repo" "security.$key")
+        expected=$(security_policy_value "$repo" "$key")
         [ "$expected" = "null" ] && continue
         actual=$(echo "$settings" | jq -r ".security_and_analysis.$key.status // \"disabled\"")
         if [ "$actual" != "$expected" ]; then
@@ -2289,7 +2330,7 @@ import_repo() {
     # Actions endpoint below.
     local security_fetch_ok=true expected actual
     for key in "${SECURITY_ENDPOINT_KEYS[@]}"; do
-        expected=$(gh_policy_value "$repo" "security.$key")
+        expected=$(security_policy_value "$repo" "$key")
         [ "$expected" = "null" ] && continue
         if ! actual=$(security_endpoint_status "$repo" "$key"); then
             security_fetch_ok=false
