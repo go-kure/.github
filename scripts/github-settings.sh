@@ -1235,10 +1235,11 @@ url_encode_label() {
 # a list, is never "none". The query is in the URL: `gh api -f` without
 # --method GET would POST a new issue.
 label_use() {
-    local repo="$1" name="$2" count
+    local repo="$1" name="$2" encoded count
     if [[ "$name" == *,* ]]; then
         echo "name holds a comma, use cannot be counted"
-    elif ! count=$(gh api "repos/$GITHUB_ORG/$repo/issues?state=all&per_page=1&labels=$(url_encode_label "$name")" \
+    elif ! encoded=$(url_encode_label "$name") \
+        || ! count=$(gh api "repos/$GITHUB_ORG/$repo/issues?state=all&per_page=1&labels=$encoded" \
         --jq 'if type == "array" then length else error("not a list") end' 2>/dev/null) || [ -z "$count" ]; then
         echo "use could not be read"
     elif [ "$count" = "0" ]; then
@@ -1513,11 +1514,13 @@ security_unmanaged() {
 # "null". An unmanaged key reads as "null", so every reader skips it like an
 # undeclared one and none can write it.
 security_policy_value() {
-    if security_unmanaged "$1" "$2"; then
-        echo null
-    else
-        gh_policy_value "$1" "security.$2"
+    local value
+    # One read: a second one after a failed first could return the raw value.
+    value=$(gh_policy_value "$1" "security.$2") || return 1
+    if [ "$value" = "unmanaged" ]; then
+        value=null
     fi
+    printf '%s\n' "$value"
 }
 
 # Print "enabled" or "disabled" for one SECURITY_ENDPOINT_KEYS key of REPO.
@@ -2705,7 +2708,7 @@ print_summary() {
     local total_issues=$((LABELS_MISSING + LABELS_RENAMED + LABELS_EXTRA + LABELS_DUPLICATE + LABELS_DRIFT + SETTINGS_MISSING + SETTINGS_BLOCKED + RULESET_MISSING))
 
     if [ "$apply" = "true" ]; then
-        echo -e "Labels: ${GREEN}$LABELS_OK OK${NC}, ${YELLOW}$LABELS_MISSING created${NC}, ${YELLOW}$LABELS_RENAMED renamed${NC}, ${YELLOW}$LABELS_EXTRA extra (${LABELS_BLOCKED} skipped, in use)${NC}, ${RED}$LABELS_DUPLICATE duplicate (needs manual reconciliation)${NC}, ${YELLOW}$LABELS_DRIFT metadata updated${NC}"
+        echo -e "Labels: ${GREEN}$LABELS_OK OK${NC}, ${YELLOW}$LABELS_MISSING created${NC}, ${YELLOW}$LABELS_RENAMED renamed${NC}, ${YELLOW}$LABELS_EXTRA extra (${LABELS_BLOCKED} skipped)${NC}, ${RED}$LABELS_DUPLICATE duplicate (needs manual reconciliation)${NC}, ${YELLOW}$LABELS_DRIFT metadata updated${NC}"
         echo -e "Settings: ${GREEN}$SETTINGS_OK OK${NC}, ${YELLOW}$SETTINGS_MISSING applied${NC}, ${RED}$SETTINGS_BLOCKED blocked (audit-only, unresolved)${NC}"
         echo -e "Rulesets: ${GREEN}$RULESET_OK OK${NC}, ${YELLOW}$RULESET_MISSING issues${NC}"
     else

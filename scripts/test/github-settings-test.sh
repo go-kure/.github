@@ -1899,7 +1899,23 @@ assert_eq "#518: and warns about none of them" "0" "$(grep -c 'WARNING' <<<"$imp
 assert_eq "#518: and reads neither endpoint" "0" "$(grep -c '^READ ' "$UM_LOG")"
 assert_eq "#518: and exits 0" "0" "$imp_rc"
 imp_out="$(UM_VALUE=enabled import_um)"
-assert_eq "#518: control: the same import with the keys managed is not empty" "0" "$(grep -c 'nothing to import' <<<"$imp_out")"
+assert_eq "#518: control: the same import with the keys managed imports the three drifted ones" "disabled disabled disabled" \
+    "$(grep -v '^#' <<<"$imp_out" | yq -r '.kure.security | [.secret_scanning, .secret_scanning_push_protection, .dependabot_security_updates] | join(" ")')"
+
+# The accessor reads policy once: a second read after a failed one could hand
+# a writer the raw "unmanaged".
+UM_READ_MARK="$drift_fixture_dir/policy-read"
+um_out="$(
+    (
+        # shellcheck disable=SC2317,SC2329 # replaces the sourced helper for this one call
+        gh_policy_value() {
+            if [ -e "$UM_READ_MARK" ]; then echo unmanaged; else : >"$UM_READ_MARK"; return 1; fi
+        }
+        security_policy_value kure dependabot_security_updates
+        echo "rc=$?"
+    )
+)"
+assert_eq "#518: a failed policy read fails the accessor and yields no value" "rc=1" "$um_out"
 
 # ---------------------------------------------------------------------------
 # go-kure/.github#518: --apply deletes an extra label only when a read shows no
@@ -1967,6 +1983,17 @@ assert_contains "#518: and the line says why" "$lu_out" "SKIP: a,b (name holds a
 lu_out="$(LU_ISSUE_LIST=0 LU_BODY='[]' run_label_use 'a b/c&d')"
 assert_contains "#518: the label name is percent-encoded in the read" "$lu_out" \
     "READ label-repo/issues?state=all&per_page=1&labels=a%20b%2Fc%26d"
+# A name that cannot be encoded would be queried as no label at all.
+lu_out="$(
+    (
+        # shellcheck disable=SC2317,SC2329 # replaces the sourced helper for this one call
+        url_encode_label() { return 7; }
+        # shellcheck disable=SC2317,SC2329 # must not be reached
+        gh() { echo 0; }
+        label_use label-repo junk
+    )
+)"
+assert_eq "#518: a label name that cannot be encoded is never unused" "use could not be read" "$lu_out"
 
 # ---------------------------------------------------------------------------
 # Repository Actions permissions (go-kure/.github#158). act_gh stubs the two

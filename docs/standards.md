@@ -880,7 +880,8 @@ repository. The organization-wide equivalents are under
 ### Extra labels
 
 A live label that `standards/labels.json` does not declare for a repository is reported as
-`EXTRA`. `--apply` deletes it only when a read shows that no issue and no pull request carries
+`EXTRA`, unless the script handles it as the old name of a label it renames (`RENAME`, or
+`DUPLICATE` when both names exist). `--apply` deletes an `EXTRA` label only when a read shows that no issue and no pull request carries
 it; with issues switched off, pull requests are still counted. It keeps the label, with a
 `SKIP` line, when one carries it, when the read fails or does not answer with a list, or when
 the name holds a comma (the read cannot ask for such a name). Discussions are not counted, so a
