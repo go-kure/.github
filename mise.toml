@@ -6,7 +6,7 @@
 actionlint = "1.7.12"
 shellcheck = "0.12.0"
 yq = "4.55.1"
-lychee = "0.24.2"
+lychee = "0.25.0"
 # renovate 45 declares engines.node ^24.22.3 || ^26.13.1, so a Node 26 install
 # of it needs 26.13.1 or later when engines are strict. Keep this equal to the
 # node-version in ci.yml and renovate-cache-seed.yml -- needed only to run
