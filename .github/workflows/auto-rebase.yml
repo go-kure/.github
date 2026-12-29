@@ -17,7 +17,7 @@ jobs:
 
     steps:
       - name: Rebase open PRs
-        uses: peter-evans/rebase@fc1a4df16a02511e873008a0d685d149942af704 # v4
+        uses: peter-evans/rebase@a405fd0b244986438a94e9f2f78cb37b30eda5e9 # v4
         with:
           token: ${{ secrets.AUTO_REBASE_PAT }}
           base: main
